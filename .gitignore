@@ -8,9 +8,10 @@
 !.env.example
 
 datos/
-doc/
-CLAUDE.md
 
 __pycache__/
 .venv/
 venv/
+# Python y notebooks
+*.egg-info/
+.ipynb_checkpoints/
