@@ -12,6 +12,39 @@ def cargar_toml(ruta: str | Path) -> dict:
         return tomllib.load(f)
 
 
+# Único sitio donde se construyen los nombres de archivo: (sección de [salidas], plantilla)
+_ARCHIVOS = {
+    "crudo": ("crudo", "{titulo}_{tipo}.pages.jsonl"),
+    "unidades": ("procesado", "{titulo}_{tipo}.jsonl"),
+    "texto": ("procesado", "{titulo}_{tipo}.txt"),
+    "estadisticas": ("procesado", "{titulo}_estadisticas.json"),
+    "informe": ("informes", "anomalias_{titulo}.md"),
+}
+
+
+def ruta(config: dict, clase: str, titulo: str, tipo: str | None = None) -> Path:
+    """Ruta de un archivo de la ingesta, p. ej. ruta(config, "crudo", "hp1", "book")
+    -> datos/crudo/hp1_book.pages.jsonl."""
+    carpeta, plantilla = _ARCHIVOS[clase]
+    return Path(config["salidas"][carpeta]) / plantilla.format(titulo=titulo, tipo=tipo)
+
+
+def fuentes_por_titulo(config: dict, titulo: str | None = None) -> dict[str, dict[str, dict]]:
+    """Agrupa las entradas [[fuente]] como {titulo: {tipo: fuente}}, en el orden del TOML.
+
+    Con titulo, devuelve solo ese título (y falla si no existe en la configuración).
+    """
+    grupos: dict[str, dict[str, dict]] = {}
+    for f in config["fuente"]:
+        if titulo is None or f["titulo"] == titulo:
+            if f["tipo"] in grupos.setdefault(f["titulo"], {}):
+                sys.exit(f"Configuración: fuente repetida {f['titulo']}/{f['tipo']}")
+            grupos[f["titulo"]][f["tipo"]] = f
+    if not grupos:
+        sys.exit(f"Configuración: no hay ninguna fuente con titulo = {titulo!r}")
+    return grupos
+
+
 def cargar_paginas(ruta: Path) -> list[dict]:
     with ruta.open(encoding="utf-8") as f:
         return [json.loads(l) for l in f]
@@ -72,13 +105,18 @@ def unir_lineas(lineas: list[str], registro: list | None = None) -> str:
     return texto
 
 
-def cargar_correcciones(ruta: str | Path, fuente: str) -> list[dict]:
-    """Devuelve solo las correcciones aprobadas para esta fuente."""
-    ruta = Path(ruta)
+def correcciones_de(fuente: dict) -> list[dict]:
+    """Todas las entradas del diccionario de esta fuente (su título y su tipo), en cualquier estado."""
+    ruta = Path(fuente["correcciones"])
     if not ruta.exists():
         return []
     entradas = cargar_toml(ruta).get("correccion", [])
-    return [c for c in entradas if c.get("estado") == "aprobada" and c["fuente"] == fuente]
+    return [c for c in entradas if c["titulo"] == fuente["titulo"] and c["fuente"] == fuente["tipo"]]
+
+
+def cargar_correcciones(fuente: dict) -> list[dict]:
+    """Devuelve solo las correcciones aprobadas para esta fuente."""
+    return [c for c in correcciones_de(fuente) if c.get("estado") == "aprobada"]
 
 
 def patron_correccion(c: dict) -> re.Pattern:

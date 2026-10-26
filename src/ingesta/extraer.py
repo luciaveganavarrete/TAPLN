@@ -5,15 +5,16 @@ con sus coordenadas (para detectar sangrías del guion). No limpia nada.
 
 Uso (entorno temporal de uv; no toca pyproject.toml ni uv.lock):
     uv run --no-project --python 3.11 --with "pdfplumber==0.11.10" \
-        python src/ingesta/extraer.py --config src/config/ingesta.toml
+        python src/ingesta/extraer.py --config src/config/ingesta.toml [--titulo hp1]
 """
 
 import argparse
 import json
-import tomllib
 from pathlib import Path
 
 import pdfplumber
+
+from comun import cargar_toml, fuentes_por_titulo, ruta
 
 
 def extraer_pdf(ruta_pdf: Path, ruta_salida: Path) -> int:
@@ -45,16 +46,15 @@ def extraer_pdf(ruta_pdf: Path, ruta_salida: Path) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extrae el texto crudo de los PDFs.")
     parser.add_argument("--config", default="src/config/ingesta.toml")
+    parser.add_argument("--titulo", default=None, help="Solo este título (por defecto, todos)")
     args = parser.parse_args()
+    config = cargar_toml(args.config)
 
-    with open(args.config, "rb") as f:
-        config = tomllib.load(f)
-
-    dir_crudo = Path(config["salidas"]["crudo"])
-    for fuente, conf in config["fuentes"].items():
-        salida = dir_crudo / f"{fuente}.pages.jsonl"
-        n = extraer_pdf(Path(conf["pdf"]), salida)
-        print(f"{fuente}: {n} páginas -> {salida}")
+    for titulo, por_tipo in fuentes_por_titulo(config, args.titulo).items():
+        for tipo, fuente in por_tipo.items():
+            salida = ruta(config, "crudo", titulo, tipo)
+            n = extraer_pdf(Path(fuente["pdf"]), salida)
+            print(f"{titulo}/{tipo}: {n} páginas -> {salida}")
 
 
 if __name__ == "__main__":

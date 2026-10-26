@@ -1,13 +1,8 @@
 # Configuración de la ingesta (M1). Rutas relativas a la raíz del proyecto.
-
-# title: prefijo de los unit_id (<title>:book:chNN:pNNN, <title>:script:scNNN)
-[fuentes.book]
-pdf = "datos/libros/Harry-Potter-and-The-Sorcerers-Stone.pdf"
-title = "hp1"
-
-[fuentes.script]
-pdf = "datos/guiones/HARRY_POTTER_AND_THE_SORCERER_S_STONE.pdf"
-title = "hp1"
+#
+# Una entrada [[fuente]] por título y tipo ("book" o "script"), con sus propios parámetros.
+# titulo: prefijo de los unit_id (<titulo>:book:chNN:pNNN, <titulo>:script:scNNN) y de los
+# nombres de archivo (<titulo>_<tipo>.*).
 
 [salidas]
 # Texto crudo tal cual sale del PDF, sin tocar
@@ -18,18 +13,25 @@ procesado = "datos/procesado"
 informes = "datos/informes"
 
 [limpieza]
-# Diccionario de correcciones: solo se aplican las entradas con estado = "aprobada"
-correcciones = "src/config/correcciones.toml"
 # Diccionario de inglés para detectar palabras raras (opcional; si no existe se omite ese detector)
 diccionario = "/usr/share/dict/words"
 
-[libro]
+[[fuente]]
+titulo = "hp1"
+tipo = "book"
+pdf = "datos/libros/Harry-Potter-and-The-Sorcerers-Stone.pdf"
+# Diccionario de correcciones: solo se aplican las entradas con estado = "aprobada"
+correcciones = "src/config/correcciones_hp1.toml"
 # Fuente del pie de página ("Page N of 226 ... www.passuneb.com"), que se descarta
 fuente_pie = "Segoe"
 # Hueco vertical (pt) entre líneas a partir del cual empieza un párrafo nuevo (interlineado normal ~14-15, párrafo ~29)
 salto_parrafo = 22
 
-[guion]
+[[fuente]]
+titulo = "hp1"
+tipo = "script"
+pdf = "datos/guiones/HARRY_POTTER_AND_THE_SORCERER_S_STONE.pdf"
+correcciones = "src/config/correcciones_hp1.toml"
 # Rangos de x0 (pt) de la primera palabra de cada línea, medidos sobre el PDF
 numero_escena = [75, 85]
 accion = [105, 115]
