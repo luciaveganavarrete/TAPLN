@@ -10,18 +10,11 @@ crudo = "datos/crudo"
 # Texto limpio y unidades segmentadas (contrato I1)
 procesado = "datos/procesado"
 # Informe de anomalías: lleva fragmentos cortos del texto, por eso va en datos/ (fuera de git)
-informes = "datos/informes"
-
-[limpieza]
-# Diccionario de inglés para detectar palabras raras (opcional; si no existe se omite ese detector)
-diccionario = "/usr/share/dict/words"
 
 [[fuente]]
 titulo = "hp1"
 tipo = "book"
 pdf = "datos/libros/Harry-Potter-and-The-Sorcerers-Stone.pdf"
-# Diccionario de correcciones: solo se aplican las entradas con estado = "aprobada"
-correcciones = "src/config/correcciones_hp1.toml"
 # Fuente del pie de página ("Page N of 226 ... www.passuneb.com"), que se descarta
 fuente_pie = "Segoe"
 # Hueco vertical (pt) entre líneas a partir del cual empieza un párrafo nuevo (interlineado normal ~14-15, párrafo ~29)
@@ -31,7 +24,6 @@ salto_parrafo = 22
 titulo = "hp1"
 tipo = "script"
 pdf = "datos/guiones/HARRY_POTTER_AND_THE_SORCERER_S_STONE.pdf"
-correcciones = "src/config/correcciones_hp1.toml"
 # Rangos de x0 (pt) de la primera palabra de cada línea, medidos sobre el PDF
 numero_escena = [75, 85]
 accion = [105, 115]
