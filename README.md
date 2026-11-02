@@ -1,27 +1,32 @@
 # RAG de Harry Potter
 
-Estado actual: **fase de ingesta**. A partir de los PDFs del libro y del guion se
-generan las unidades de texto (párrafos del libro y escenas del guion) que usarán las
-fases siguientes del RAG.
-
-La siguiente es chunking <3
+Estado actual: **ingesta y chunking**. A partir de los PDFs del libro y del guion se
+generan las unidades de texto (párrafos del libro y escenas del guion) y, con ellas,
+los chunks que usarán las fases siguientes del RAG (embeddings, índice...).
 
 ## Estructura
 
 ```
 src/
   config/ingesta.toml     # rutas y parámetros de cada fuente (libro, guion)
+  config/chunking.toml    # tamaños de chunk, solape y rutas del chunking
   ingesta/
     extraer.py            # PDF -> texto crudo con coordenadas
     procesar.py           # texto crudo -> unidades (párrafos / escenas)
     libro.py              # segmentación del libro en capítulos y párrafos
     guion.py              # segmentación del guion en escenas
     comun.py              # utilidades compartidas
+  chunking/
+    trocear.py            # unidades -> chunks (lee/escribe archivos)
+    segmentar.py          # lógica del chunking, sin E/S
+tests/
+  test_segmentar.py       # tests del chunking
 datos/
   libros/                 # PDF del libro (entrada)
   guiones/                # PDF del guion (entrada)
   crudo/                  # salida de extraer.py
   procesado/              # salida de procesar.py
+  chunks/                 # salida de trocear.py
 ```
 
 ## Requisitos
@@ -60,6 +65,39 @@ Salida en `datos/procesado/`:
 | `hp1_script.jsonl` | Una unidad por escena (`hp1:script:sc045`) con metadatos |
 | `hp1_book.txt`, `hp1_script.txt` | El mismo contenido en texto plano, para revisarlo |
 | `hp1_estadisticas.json` | Recuentos para comprobar la segmentación |
+
+### Paso 3. Trocear en chunks
+
+```bash
+python3 src/chunking/trocear.py --config src/config/chunking.toml
+```
+
+Lee `datos/procesado/hp1_book.jsonl` y `hp1_script.jsonl` y escribe en `datos/chunks/`
+(`--titulo hp1` para uno solo). Hay que repetirlo si cambia la ingesta o `chunking.toml`.
+
+| Archivo | Contenido |
+|---|---|
+| `hp1_chunks.jsonl` | Chunks de libro y guion (contrato I2): `chunk_id`, `source`, `unit_ids`, `text`, `meta` |
+| `hp1_chunks_estadisticas.json` | Parámetros usados y tamaños, para comparar configuraciones |
+
+Cómo se trocea (parámetros en `chunking.toml`; tamaños en tokens estimados, palabras x 1,5):
+
+- **Libro** (A3-b): párrafos consecutivos hasta ~300 tokens (máximo 450), sin cruzar capítulo
+  y sin cortar nunca dentro de un párrafo. El final de cada chunk (~50 tokens, párrafos
+  enteros) se repite al empezar el siguiente. Un párrafo que no cabe solo se parte por frases.
+- **Guion** (A4-a): una escena que cabe en 450 tokens es un chunk con su texto íntegro. Si no,
+  se parte entre acciones e intervenciones (nunca por dentro de una) y **cada trozo repite la
+  cabecera** (`INT. ... - DAY`). Se prefiere cortar justo antes de una acción; si hay que
+  cortar en mitad de una conversación, las 2 últimas intervenciones se repiten.
+- **Ids**: `hp1:book:ch03:c004`, `hp1:script:sc045:c001`. El nº de chunk cambia al cambiar la
+  configuración; los `unit_ids` (`hp1:book:ch03:p012`, `hp1:script:sc045`) no, así que la
+  evidencia del test set debe apuntar a unidades, no a chunks.
+- `meta` lleva `n_tokens`, `overlap_tokens`, `part`/`n_parts` (posición dentro del capítulo o
+  escena) y `context` (`Chapter 5: Diagon Alley` o la cabecera de la escena) por si se decide
+  anteponerlo al embeber (B5). En el guion, `characters`, `location`, `time` y `pages` son los
+  de **toda la escena**, no solo del trozo.
+
+Tests: `python3 -m unittest discover -s tests -v` (los de corpus real se saltan si no hay `datos/`).
 
 ## Qué hace y qué no hace
 

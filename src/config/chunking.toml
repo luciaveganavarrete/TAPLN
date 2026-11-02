@@ -1,0 +1,42 @@
+# Configuración del chunking (M2). Rutas relativas a la raíz del proyecto.
+#
+# Para probar otra configuración (experimentos E2/E3 del plan) se copia este archivo, se
+# cambian los parámetros Y la carpeta "chunks" de [salidas], para no pisar los chunks anteriores:
+#     python src/chunking/trocear.py --config src/config/chunking_200.toml
+
+# Títulos a trocear (prefijo de los ids y de los nombres de archivo)
+titulos = ["hp1"]
+
+[salidas]
+# Entrada: unidades de la ingesta (contrato I1), salida de procesar.py
+procesado = "datos/procesado"
+# Salida: chunks (contrato I2). Va en datos/ porque lleva texto con copyright (fuera de git)
+chunks = "datos/chunks"
+
+[tokens]
+# Estimación de tokens = palabras x este factor (RAG.pdf: "1 word ~ 1.5 tokens").
+# Es solo una aproximación: cuando se decida el modelo de embeddings (B1), comprobar con su
+# tokenizador real que ningún chunk supera el límite del modelo.
+tokens_por_palabra = 1.5
+
+[libro]
+# Se cierra el chunk al llegar a "objetivo"; "maximo" es el tope duro.
+objetivo = 300
+maximo = 450
+# Solape: párrafos enteros del final del chunk anterior que se repiten al empezar el siguiente.
+# Se añaden hacia atrás hasta llegar a estos tokens; nunca más de 2x (si el último párrafo es
+# mayor, ese chunk va sin solape: el corte cae justo en un salto de párrafo)
+solape = 50
+# La cola de un capítulo que aporte menos de estos tokens nuevos se pega al chunk anterior (si cabe)
+minimo = 100
+
+[guion]
+# Una escena que cabe en "maximo" tokens es un solo chunk. Si no, se parte hasta "objetivo"
+objetivo = 300
+maximo = 450
+# Al cortar en mitad de una conversación, nº de intervenciones que se repiten en el chunk siguiente
+solape_intervenciones = 2
+minimo = 100
+# Se prefiere cortar justo antes de una acción (cambio de momento), siempre que el chunk
+# conserve al menos esta fracción del objetivo. 1.0 = solo si ya llegó al objetivo; 0 = cortar en cualquier acción
+corte_en_accion = 0.6

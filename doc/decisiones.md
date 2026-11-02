@@ -19,6 +19,9 @@ Opciones y pros y contras completos en `doc/plan.md`, sección 2. Aquí solo que
 | Organización del código | Paquete en `src/` con scripts de línea de comandos | Reproducible fuera de Colab; los notebooks solo llaman a los scripts. |
 | Configuración | TOML | `tomllib` es de la librería estándar de Python 3.11: sin dependencias extra. |
 | Flujo de git | Ramas `feature/<tarea>` | Trabajo en paralelo de tres personas con commits atómicos. |
+| Parámetros iniciales del chunking | Objetivo ~300 tokens, máximo 450, solape ~50 (libro) o 2 intervenciones (guion) | Punto de partida pequeño para preguntas factuales; las diapositivas dan 512-1024 y ~100 de solape. Se compara en E2/E3. Los tokens son una estimación (palabras x 1,5) hasta decidir B1. |
+| Solape del libro | Párrafos enteros hasta ~50 tokens, tope 2x | Con tope duro de 50 tokens, el 64% de los chunks se quedaban sin solape (el último párrafo suele ser más largo). |
+| Contexto de escena en el guion | La cabecera se repite dentro del `text` de cada trozo | Es lo decidido en A4; B5 sigue abierta para el libro (`meta.context` queda disponible). |
 
 ## Bloque B: representación y recuperación
 

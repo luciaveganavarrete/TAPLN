@@ -20,6 +20,9 @@ _ARCHIVOS = {
     "unidades": ("procesado", "{titulo}_{tipo}.jsonl"),
     "texto": ("procesado", "{titulo}_{tipo}.txt"),
     "estadisticas": ("procesado", "{titulo}_estadisticas.json"), # recuentos para comprobar la segmentación
+    # chunking (contrato I2): libro y guion juntos en un solo archivo por título
+    "chunks": ("chunks", "{titulo}_chunks.jsonl"),
+    "chunks_estadisticas": ("chunks", "{titulo}_chunks_estadisticas.json"),
 }
 
 # Si mañana quisieramos cambiar .pages.jsonl por otra cosa, lo cambiamos aquí y funciona en todo el proyecto
