@@ -24,8 +24,8 @@ tokens_por_palabra = 1.5
 objetivo = 300
 maximo = 450
 # Solape: párrafos enteros del final del chunk anterior que se repiten al empezar el siguiente.
-# Se añaden hacia atrás hasta llegar a estos tokens; nunca más de 2x (si el último párrafo es
-# mayor, ese chunk va sin solape: el corte cae justo en un salto de párrafo)
+# Se añaden hacia atrás hasta llegar a estos tokens; nunca más de 2x. Si el último párrafo es
+# mayor que ese tope, se repiten sus últimas frases (enteras) hasta llegar a estos tokens
 solape = 50
 # La cola de un capítulo que aporte menos de estos tokens nuevos se pega al chunk anterior (si cabe)
 minimo = 100
@@ -34,8 +34,9 @@ minimo = 100
 # Una escena que cabe en "maximo" tokens es un solo chunk. Si no, se parte hasta "objetivo"
 objetivo = 300
 maximo = 450
-# Al cortar en mitad de una conversación, nº de intervenciones que se repiten en el chunk siguiente
-solape_intervenciones = 2
+# Solape, igual que en el libro pero con acciones e intervenciones enteras (o las últimas
+# frases de una intervención larga, con el nombre del personaje delante). Se aplica en TODOS los cortes
+solape = 50
 minimo = 100
 # Se prefiere cortar justo antes de una acción (cambio de momento), siempre que el chunk
 # conserve al menos esta fracción del objetivo. 1.0 = solo si ya llegó al objetivo; 0 = cortar en cualquier acción

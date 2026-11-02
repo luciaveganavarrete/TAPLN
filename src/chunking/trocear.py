@@ -78,7 +78,7 @@ def trocear_titulo(config: dict, titulo: str) -> None:
         escenas,
         objetivo=guion["objetivo"],
         maximo=guion["maximo"],
-        solape_intervenciones=guion["solape_intervenciones"],
+        solape=guion["solape"],
         minimo=guion["minimo"],
         corte_en_accion=guion["corte_en_accion"],
         contar=contar,

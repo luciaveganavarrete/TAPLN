@@ -170,19 +170,44 @@ def _comprobar_tamanos(objetivo: int, maximo: int, minimo: int) -> None:
 
 # LIBRO
 
-def _solape_por_tokens(objetivo_solape: int):
-    """Solape del libro: piezas enteras del final del chunk, añadidas hacia atrás hasta
-    llegar a `objetivo_solape` tokens. La última pieza añadida puede pasarse, pero el solape
-    nunca supera 2 x objetivo_solape (si el último párrafo es mayor, no hay solape).
-    Así cada chunk repite al menos un párrafo completo en vez de quedarse sin solape
-    cuando el último párrafo es algo más largo que el objetivo."""
+def _solape_por_tokens(objetivo_solape: int, contar: Contador, con_hablante: bool = False):
+    """Solape: piezas enteras del final del chunk, añadidas hacia atrás hasta llegar a
+    `objetivo_solape` tokens. La última pieza añadida puede pasarse, pero el solape nunca
+    supera 2 x objetivo_solape.
+
+    Si la última pieza ya es mayor que ese tope (un párrafo o una intervención larga), no se
+    renuncia al solape: se repiten sus últimas frases enteras hasta llegar a `objetivo_solape`
+    (sin pasar del tope). Con `con_hablante` (guion), el trozo de una intervención lleva delante
+    el nombre del personaje, para que no quede huérfano de hablante.
+    Sirve igual para el libro y para el guion: da igual si la pieza es diálogo o acción."""
     tope = 2 * objetivo_solape
+
+    def ultimas_frases(p: Pieza) -> Pieza | None:
+        m = _HABLANTE.match(p.texto) if con_hablante else None
+        prefijo = p.texto[: m.end()] if m else ""
+        elegidas: list[str] = []
+        for f in reversed(_FRASES.split(p.texto[len(prefijo):])):
+            if contar(prefijo + " ".join([f] + elegidas)) > tope:
+                break  # esta frase ya no cabe en el tope
+            elegidas.insert(0, f)
+            if contar(prefijo + " ".join(elegidas)) >= objetivo_solape:
+                break
+        if not elegidas:  # ni una sola frase cabe en el tope
+            return None
+        texto = prefijo + " ".join(elegidas)
+        return Pieza(texto, contar(texto), p.unit_id, dialogo=p.dialogo)
 
     def solape(propias: list[Pieza], siguiente: Pieza) -> list[Pieza]:
         elegidas: list[Pieza] = []
         total = 0
         for p in reversed(propias):
-            if total >= objetivo_solape or total + p.tokens > tope:
+            if total >= objetivo_solape:
+                break
+            if total + p.tokens > tope:
+                if not elegidas:  # la última pieza no cabe entera: se usan sus últimas frases
+                    parcial = ultimas_frases(p)
+                    if parcial:
+                        elegidas.append(parcial)
                 break
             elegidas.insert(0, p)
             total += p.tokens
@@ -228,7 +253,7 @@ def trocear_libro(
             objetivo=objetivo,
             maximo=maximo,
             minimo=minimo,
-            solape=_solape_por_tokens(solape),
+            solape=_solape_por_tokens(solape, contar),
         )
         for n, g in enumerate(grupos, start=1):
             piezas = g.solape + g.propias
@@ -260,23 +285,6 @@ def trocear_libro(
 
 # Intervención: "HARRY: ...", "PROFESSOR MCGONAGALL (O.S.): ..." (el texto de la escena la deja así)
 _HABLANTE = re.compile(r"^(?P<nombre>[A-Z0-9][A-Z0-9 .'’\-/()#]*?): ")
-
-
-def _solape_intervenciones(n: int):
-    """Solape del guion: las `n` últimas intervenciones seguidas, y solo si el chunk siguiente
-    sigue la conversación. Si empieza con una acción (momento nuevo), no se repite nada."""
-
-    def solape(propias: list[Pieza], siguiente: Pieza) -> list[Pieza]:
-        if not siguiente.dialogo:
-            return []
-        cola: list[Pieza] = []
-        for p in reversed(propias):
-            if not p.dialogo or len(cola) == n:
-                break
-            cola.insert(0, p)
-        return cola
-
-    return solape
 
 
 def _cortar_antes_de_accion(objetivo: int, fraccion: float):
@@ -323,7 +331,7 @@ def trocear_guion(
     *,
     objetivo: int,
     maximo: int,
-    solape_intervenciones: int,
+    solape: int,
     minimo: int,
     corte_en_accion: float,
     contar: Contador,
@@ -333,8 +341,8 @@ def trocear_guion(
     Una escena que cabe en `maximo` tokens es un solo chunk con su texto íntegro. Si no cabe,
     se parte entre piezas (acciones o intervenciones, nunca por dentro de una), y cada chunk
     empieza con la cabecera de la escena para no perder el lugar y el momento. Se prefiere
-    cortar justo antes de una acción; si hay que cortar en mitad de una conversación, las
-    `solape_intervenciones` últimas intervenciones se repiten en el chunk siguiente.
+    cortar justo antes de una acción. En cualquier corte se repiten al principio del chunk
+    siguiente las últimas piezas (acciones o intervenciones) hasta unos `solape` tokens.
     """
     _comprobar_tamanos(objetivo, maximo, minimo)
     chunks: list[dict] = []
@@ -353,7 +361,7 @@ def trocear_guion(
                 maximo=maximo,
                 minimo=minimo,
                 base=base,
-                solape=_solape_intervenciones(solape_intervenciones),
+                solape=_solape_por_tokens(solape, contar, con_hablante=True),
                 corte=_cortar_antes_de_accion(objetivo, corte_en_accion),
             )
             partes = [

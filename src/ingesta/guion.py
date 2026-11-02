@@ -41,7 +41,7 @@ def _partir_cabecera(cabecera: str) -> dict:
     """'INT. HOGWARTS - GREAT HALL - NIGHT' -> int_ext, location y time."""
     m = re.match(r"^(INT|EXT)[\./]\s*(.*)$", cabecera)
     resto = m.group(2) if m else cabecera  # cabecera sin el INT./EXT.
-    partes = [p.strip() for p in re.split(r"\s+-\s+", resto)] # trozos separados por " - "
+    partes = [p.strip() for p in re.split(r"\s+-\s*|\s*-\s+", resto)] # trozos separados por " - "
     tiempo = partes[-1] if len(partes) > 1 else ""  # el último trozo es el momento del día
     lugar = " - ".join(partes[:-1]) if len(partes) > 1 else resto  # el resto es el lugar
     return {"int_ext": m.group(1) if m else "", "location": lugar, "time": tiempo}
