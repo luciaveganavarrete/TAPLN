@@ -1,0 +1,22 @@
+[project]
+name = "proyecto-rag-hp"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "luciaveganavarrete", email = "lucia.vega.navarrete@udc.es" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "pdfplumber==0.11.10",
+]
+
+[project.scripts]
+proyecto-rag-hp = "proyecto_rag_hp:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+package = false
