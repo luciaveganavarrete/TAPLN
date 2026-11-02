@@ -106,3 +106,97 @@ Tests: `python3 -m unittest discover -s tests -v` (los de corpus real se saltan 
 - Solo se normalizan los **nombres de personaje en los metadatos** (`meta.characters`):
   se quitan las marcas `(O.S.)` y `(V.O.)`, la puntuación final y los ceros leídos como
   letra O (`R0N` -> `RON`, `HAGRID.` -> `HAGRID`). El texto de la escena queda intacto.
+
+
+### Paso 4. Índices de embeddings (BM25 + densos)
+
+```bash
+python src/embeddings/embeber_bm25.py --config src/config/embeddings.toml
+python src/embeddings/embeber_denso.py --config src/config/embeddings.toml
+```
+
+`embeber.py` construye el índice **BM25** (léxico) y `embeber_denso.py` los
+**embeddings densos** (semánticos). Son dos buscadores distintos, no dos pasos del
+mismo: BM25 acierta con nombres propios y términos raros; los densos aciertan con
+sinónimos y paráfrasis. Se consultan juntos en el Paso 5.
+
+**Granularidad: un índice por `source`, no por título.** Todos los chunks de libro
+(de todos los títulos de la saga) comparten un índice `book`, y todos los de guion un
+índice `script`. Motivos:
+
+- La `idf` de BM25 debe calcularse sobre el corpus donde se busca. Mezclar libros y
+  guiones diluye la `idf` de los nombres propios ("Harry", "Hogwarts"), que es la
+  virtud de BM25.
+- `avgdl` muy distinto: párrafos de libro vs escenas de guion
+- Los términos estructurales del guion (`int`, `ext`, `cut`, `fade`, `o.s.`...) no
+  existen en el libro y se filtran con una stoplist propia de `script`.
+
+El título sigue dentro de cada `chunk_id` (`hp1:book:ch03:c004`), así que se puede
+filtrar por título en la consulta (Paso 5).
+
+Salida en `datos/embeddings/`, por cada `source` de `[sources]` en
+`embeddings.toml`:
+
+| Archivo | Contenido |
+|---|---|
+| `<source>_vocabulario.json` | Vocabulario, `idf` por término, `k1`, `b`, `avgdl`, `min_df` |
+| `<source>_vectores.jsonl` | Un registro por chunk: `chunk_id`, `idx` (posiciones en el vocabulario), `val` (peso BM25 de cada término) |
+| `<source>_densos.npy` | Matriz `n_chunks × dim` float32, filas L2 normalizadas (coseno = producto escalar) |
+| `<source>_densos.json` | `modelo`, `dimension`, `n_chunks`, `chunk_ids` (orden de las filas) |
+
+Parámetros en `src/config/embeddings.toml`:
+
+| Bloque | Clave | Significado |
+|---|---|---|
+| `[bm25]` | `k1`, `b` | Saturación del `tf` y normalización por longitud (1.5 y 0.75 por defecto) |
+| `[bm25]` | `min_df` | Términos que aparecen en menos chunks que esto se ignoran (ruido de OCR) |
+| `[denso]` | `modelo` | Modelo de `sentence-transformers` (por defecto `BAAI/bge-base-en-v1.5`) |
+| `[denso]` | `batch_size` | Tamaño de batch al codificar los chunks |
+| `[denso]` | `prefijo_consulta` | Prefijo que se añade **solo** a las consultas (no a los chunks). Los `bge-*-en-v1.5` lo recomiendan; para `bge-m3`, ponlo a `""` |
+
+Con `--source book` o `--source script` se regenera solo uno. Hay que repetir este
+paso si cambian los chunks, `embeddings.toml` o el modelo denso. Al cambiar de modelo
+denso, **borra antes los `<source>_densos.*`** para no mezclar un `.npy` viejo con un
+`.json` nuevo.
+
+### Paso 5. Búsqueda híbrida
+
+```bash
+python src/embeddings/buscar.py "What does Hagrid give Harry for his birthday?"
+```
+
+Lanza la consulta a los cuatro rankings (BM25 `book`, BM25 `script`, denso `book`,
+denso `script`) y los fusiona con **Reciprocal Rank Fusion**:
+
+```
+puntuación_RRF(chunk) = suma sobre rankings de  1 / (60 + posición)
+```
+
+RRF ignora las puntuaciones (BM25 y coseno no son comparables) y mira solo la
+posición. Un chunk que queda alto en varios rankings sube; uno que solo destaca en uno
+queda más abajo. Es el motivo de tener índices separados por `source`: se fusionan
+cuatro rankings heterogéneos sin tener que normalizar sus puntuaciones.
+
+| Opción | Efecto |
+|---|---|
+| `--modo {hibrido,bm25,denso}` | `hibrido` (por defecto), solo BM25 o solo denso. Útil para evaluar cuál recupera mejor |
+| `--source {book,script,ambos}` | Restringe a un tipo de texto. Se aplica **antes** de rankear, no se gastan candidatos en chunks descartados |
+| `--titulo hp1` | Restringe a un título (filtra por el prefijo del `chunk_id`) |
+| `--top N` | Resultados por bloque de salida (por defecto 3) |
+| `--candidatos N` | Chunks que aporta cada ranking antes de fusionar (por defecto 30) |
+
+La salida imprime tres bloques: `[book]`, `[script]` (cada buscador por separado, para
+depurar y evaluar) y `[global]` (la fusión de los cuatro rankings, que es la que se usa
+para responder). Cada resultado lleva `score` (RRF), `rank_bm25` y `rank_denso` (la
+posición en cada ranking, o `-` si no aparece), para ver de dónde viene.
+
+Ejemplos:
+
+```bash
+# comparar buscadores en una pregunta concreta
+python src/embeddings/buscar.py "the gamekeeper's gift" --modo bm25
+python src/embeddings/buscar.py "the gamekeeper's gift" --modo denso
+
+# acotar a un libro y a un tipo de texto
+python src/embeddings/buscar.py "Hagrid" --source book --titulo hp1 --top 5
+```
