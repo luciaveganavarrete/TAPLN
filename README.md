@@ -15,9 +15,9 @@ src/
     procesar.py           # texto crudo -> unidades (párrafos / escenas)
     libro.py              # segmentación del libro en capítulos y párrafos
     guion.py              # segmentación del guion en escenas
-    comun.py              # utilidades propias de la ingesta (ids, líneas, páginas)
+    utilidades.py         # ids estables y reconstrucción de líneas del PDF
   comun/                  # paquete compartido por ingesta y chunking
-    archivos.py           # cargar_toml, ruta, fuentes_por_titulo, escribir_jsonl
+    archivos.py           # cargar_toml, ruta, fuentes_por_titulo, leer_jsonl, escribir_jsonl
   chunking/
     trocear.py            # unidades -> chunks (lee/escribe archivos)
     segmentar.py          # lógica del chunking, sin E/S
@@ -57,7 +57,7 @@ Solo hay que repetirlo si cambian los PDFs.
 uv run python -m ingesta.procesar --config src/config/ingesta.toml
 ```
 
-Repetirlo cada vez que se cambie `libro.py`, `guion.py` o `comun.py`.
+Repetirlo cada vez que se cambie `libro.py`, `guion.py`, `utilidades.py`.
 Con `--titulo hp1` se procesa solo ese título.
 
 Salida en `datos/procesado/`:
