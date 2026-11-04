@@ -1,56 +1,72 @@
 """Búsqueda híbrida: BM25 + embeddings densos, fusionados con Reciprocal Rank Fusion (RRF).
 
-Hay CUATRO rankings independientes, cada uno con su propio índice:
-    BM25 books, BM25 scripts, denso books, denso scripts
+IDEA GENERAL
+    Para una consulta se calculan hasta CUATRO rankings independientes, uno por índice:
+        BM25 book, BM25 script, denso book, denso script
+    y se fusionan en uno solo. Cada buscador tiene un punto fuerte distinto:
+        - BM25 acierta con nombres propios y términos raros ("Quirrell", "forehead").
+        - El denso acierta con sinónimos y paráfrasis ("mark on his head" ~ "scar").
+    Juntos cubren los fallos del otro.
 
-Se fusionan por posición (las puntuaciones de BM25 y del coseno no son comparables,
-las posiciones sí):
+POR QUÉ RRF Y NO SUMAR PUNTUACIONES
+    Las puntuaciones de BM25 (0 a ~20, sin tope) y del coseno (-1 a 1) no son
+    comparables. Opciones barajadas:
+      a) Sumar puntuaciones normalizadas (min-max) con un peso: hay que ajustar el
+         peso y la normalización depende de los valores extremos de cada consulta.
+      b) RRF (la elegida): solo usa la POSICIÓN de cada chunk en cada ranking,
+             puntuación(chunk) = suma sobre rankings de  1 / (k + posición)
+         No tiene pesos que ajustar. k = 60 es el valor estándar: suaviza la ventaja
+         del primer puesto sobre el segundo.
+      c) RRF ponderado (un peso por ranking, p. ej. más al denso): queda como
+         experimento, para ajustarlo con el test set y no a ojo.
+    Un chunk alto en varios rankings sube; uno que solo destaca en uno queda más abajo.
 
-    puntuación_RRF(chunk) = suma sobre rankings de  1 / (k + posición)     (k = 60)
+SALIDA
+    buscar() devuelve {bloque: [resultado, ...]}:
+        "book" y "script": ranking de cada fuente por separado (útil para depurar y evaluar)
+        "global": fusión de todos los rankings (el que se usará para responder)
+    Si se pide una sola fuente, solo aparece su bloque.
 
-Un chunk que queda alto en varios rankings sube; uno que solo destaca en uno queda
-más abajo. Los índices de books y scripts son globales a todos los títulos: cada
-chunk_id lleva dentro su título (hp1:book:ch03:c004), así que no se pierde.
+Requiere haber ejecutado antes embeber_bm25.py y embeber_denso.py.
 
-Filtros opcionales:
-  --source {book,script,ambos}  restringe a un tipo de texto (por defecto: ambos)
-  --titulo hp3                  restringe a un título (por defecto: todos)
-
-Requiere haber ejecutado antes embeber.py (BM25) y embeber_denso.py (densos).
-
-Uso, desde la raíz del proyecto:
+USO (desde la raíz del proyecto)
     python src/embeddings/buscar.py "What does Hagrid give Harry for his birthday?"
     python src/embeddings/buscar.py "the gamekeeper's gift" --modo denso
-    python src/embeddings/buscar.py "Hagrid" --source book --top 3
-    python src/embeddings/buscar.py "Hagrid" --titulo hp1
+    python src/embeddings/buscar.py "Hagrid" --source book --top 5
+    python src/embeddings/buscar.py "Hagrid" --titulo hp1 --candidatos 50
 """
 
 import argparse
 import heapq
 import json
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "ingesta"))
 
-from comun import cargar_toml, ruta  # noqa: E402
-from embeber_bm25 import (  # noqa: E402  (BM25, mismo directorio)
-    leer_chunks,
+from comun import cargar_toml  # noqa: E402
+from embeber_bm25 import (  # noqa: E402
+    chunks_por_source,
     leer_vectores,
     leer_vocabulario,
     similitud,
     vectorizar_consulta,
 )
 
-PREFIJO_BGE = "Represent this sentence for searching relevant passages: "
 
-# LÓGICA PURA (sin E/S)
-
+# =============================================================================
+# LÓGICA PURA (sin lectura de archivos)
+# =============================================================================
 
 def rrf(rankings: list[list[str]], k: int = 60) -> list[tuple[str, float]]:
-    """Fusiona varios rankings (listas de chunk_id, el mejor primero) con RRF."""
+    """Fusiona rankings (listas de chunk_id, el mejor primero) con RRF.
+
+    Devuelve [(chunk_id, puntuación)] de mayor a menor. Los empates se resuelven por
+    chunk_id para que el resultado sea siempre el mismo.
+    """
     puntos: dict[str, float] = {}
     for ranking in rankings:
         for pos, cid in enumerate(ranking, start=1):
@@ -58,9 +74,9 @@ def rrf(rankings: list[list[str]], k: int = 60) -> list[tuple[str, float]]:
     return sorted(puntos.items(), key=lambda p: (-p[1], p[0]))
 
 
-def ranking_bm25(
-    consulta: str, pos: dict[str, int], registros: list[dict], n: int, source: str
-) -> list[str]:
+def ranking_bm25(consulta: str, pos: dict[str, int], registros: list[dict], n: int, source: str) -> list[str]:
+    """Los n chunks con mayor puntuación BM25. Los de puntuación 0 (sin ningún término
+    de la consulta) se descartan: no son resultados, son relleno."""
     q_idx, q_val = vectorizar_consulta(consulta, pos, source)
     if not q_idx:
         return []
@@ -69,69 +85,89 @@ def ranking_bm25(
 
 
 def ranking_denso(q_vec: np.ndarray, matriz: np.ndarray, ids: list[str], n: int) -> list[str]:
-    puntuaciones = matriz @ q_vec
-    mejores = np.argsort(-puntuaciones)[:n]
-    return [ids[i] for i in mejores]
+    """Los n chunks más cercanos a la consulta. Con vectores normalizados, el coseno
+    es un simple producto matriz x vector."""
+    return [ids[i] for i in np.argsort(-(matriz @ q_vec))[:n]]
 
 
-# FILTROS (se aplican antes de rankear, para no gastar candidatos en chunks descartados)
+def _posicion(ranking: list[str], chunk_id: str) -> int | None:
+    """Posición (desde 1) de un chunk en un ranking, o None si no está."""
+    return ranking.index(chunk_id) + 1 if chunk_id in ranking else None
 
 
-def _titulo_de_chunk(chunk_id: str) -> str:
+def _titulo_de(chunk_id: str) -> str:
     """hp1:book:ch03:c004 -> hp1."""
     return chunk_id.split(":", 1)[0]
 
 
+# El filtro por título se aplica ANTES de rankear, no después: si se filtrase después,
+# los candidatos de otros títulos ocuparían sitio en el top y podrían quedar menos
+# resultados de los pedidos.
+
 def _filtrar_bm25(registros: list[dict], titulo: str | None) -> list[dict]:
-    if not titulo:
-        return registros
-    return [r for r in registros if _titulo_de_chunk(r["chunk_id"]) == titulo]
+    return registros if not titulo else [r for r in registros if _titulo_de(r["chunk_id"]) == titulo]
 
 
-def _filtrar_denso(
-    matriz: np.ndarray, ids: list[str], titulo: str | None
-) -> tuple[np.ndarray, list[str]]:
+def _filtrar_denso(matriz: np.ndarray, ids: list[str], titulo: str | None) -> tuple[np.ndarray, list[str]]:
     if not titulo:
         return matriz, ids
-    keep = [i for i, cid in enumerate(ids) if _titulo_de_chunk(cid) == titulo]
+    keep = [i for i, cid in enumerate(ids) if _titulo_de(cid) == titulo]
     return matriz[keep], [ids[i] for i in keep]
 
 
-# E/S + ORQUESTACIÓN
+# =============================================================================
+# CARGA DE ÍNDICES Y DEL MODELO
+# =============================================================================
+
+@lru_cache(maxsize=None)
+def _modelo(nombre: str):
+    """Carga el modelo UNA sola vez por proceso. Cargarlo tarda segundos: sin esta
+    caché, evaluar 60 preguntas lo cargaría 60 veces. La importación está aquí dentro
+    para que --modo bm25 no necesite torch.
+    (Para nomic o gte-v1.5 haría falta SentenceTransformer(nombre, trust_remote_code=True).)"""
+    from sentence_transformers import SentenceTransformer
+    return SentenceTransformer(nombre)
 
 
-def _cargar_source(config: dict, src: str, modo: str) -> dict:
-    """Carga los índices de un source (books o scripts)."""
+@lru_cache(maxsize=None)
+def _vector_consulta(nombre: str, prefijo: str, consulta: str) -> np.ndarray:
+    """Vector de la consulta, con el prefijo del modelo. Se cachea porque con dos
+    sources se pide dos veces el mismo vector."""
+    return _modelo(nombre).encode(prefijo + consulta, normalize_embeddings=True).astype(np.float32)
+
+
+def _cargar_indices(config: dict, src: str, modo: str) -> dict:
+    """Lee del disco solo lo que el modo necesita (BM25, denso o ambos)."""
     carpeta = Path(config["salidas"]["embeddings"])
-    # Mapa chunk_id -> {source, text}; se lee una vez por source
-    chunks: dict[str, dict] = {}
-    for t in config["titulos"]:
-        ruta_chunks = ruta(config, "chunks", t)
-        if ruta_chunks.exists():
-            for c in leer_chunks(ruta_chunks):
-                if c["source"] == src:
-                    chunks[c["chunk_id"]] = c
+    datos: dict = {}
 
-    datos: dict = {"chunks": chunks}
     if modo in ("bm25", "hibrido"):
-        voc = carpeta / f"{src}_vocabulario.json"
-        vec = carpeta / f"{src}_vectores.jsonl"
+        voc, vec = carpeta / f"{src}_vocabulario.json", carpeta / f"{src}_vectores.jsonl"
         if not (voc.exists() and vec.exists()):
-            sys.exit(f"{src}: faltan índices BM25: ejecuta antes embeber.py")
-        vocabulario = leer_vocabulario(voc)["vocabulario"]
-        datos["pos"] = {term: i for i, term in enumerate(vocabulario)}
+            sys.exit(f"{src}: faltan índices BM25: ejecuta antes embeber_bm25.py")
+        datos["pos"] = {t: i for i, t in enumerate(leer_vocabulario(voc)["vocabulario"])}
         datos["registros"] = leer_vectores(vec)
+
     if modo in ("denso", "hibrido"):
-        npy = carpeta / f"{src}_densos.npy"
-        meta = carpeta / f"{src}_densos.json"
+        npy, meta = carpeta / f"{src}_densos.npy", carpeta / f"{src}_densos.json"
         if not (npy.exists() and meta.exists()):
             sys.exit(f"{src}: faltan embeddings densos: ejecuta antes embeber_denso.py")
-        datos["matriz"] = np.load(npy)
         info = json.loads(meta.read_text(encoding="utf-8"))
-        datos["ids_densos"] = info["chunk_ids"]
+        # El prefijo se lee del PROPIO índice, no del toml: así la consulta siempre usa
+        # el modelo y el prefijo con los que se generó la matriz, aunque el toml cambie.
+        # Esto evita el fallo de consultar a un modelo con el prefijo de otro.
+        if "prefijo_consulta" not in info:
+            sys.exit(f"{src}: el índice denso es antiguo: regenéralo con embeber_denso.py")
+        datos["matriz"] = np.load(npy)
+        datos["ids"] = info["chunk_ids"]
         datos["modelo"] = info["modelo"]
+        datos["prefijo"] = info["prefijo_consulta"]
     return datos
 
+
+# =============================================================================
+# BÚSQUEDA
+# =============================================================================
 
 def buscar(
     config: dict,
@@ -143,80 +179,61 @@ def buscar(
     titulo: str | None = None,
     k_rrf: int = 60,
 ) -> dict[str, list[dict]]:
-    """Devuelve {fuente: [resultado, ...]} con el top de cada fuente.
+    """Devuelve {bloque: [resultado, ...]} (ver la descripción del módulo).
 
-    Si source = "ambos", las claves son "book", "script" y "global" (fusión).
-    Si source = "book" o "script", solo esa clave.
-    Cada resultado: chunk_id, source, text, score (RRF o único), rank_bm25, rank_denso.
+    Cada resultado: chunk_id, source, titulo, text, score (RRF), rank_bm25, rank_denso.
+    rank_* es la posición del chunk en ese ranking, o None si no estaba entre los
+    `candidatos` de ese buscador.
+
+    `candidatos` es cuántos chunks aporta cada ranking ANTES de fusionar. Es un tope
+    duro: un chunk fuera de los candidatos de todos los rankings no puede salir nunca,
+    por muy bueno que sea. Subirlo (50-100) mejora la cobertura a costa de nada
+    apreciable con un corpus de unos cientos de chunks.
     """
-    denso_cfg = config.get("denso", {})
-    prefijo = denso_cfg["prefijo_consulta"] if "prefijo_consulta" in denso_cfg else PREFIJO_BGE
-
-    sources = config["sources"] if source == "ambos" else [source]
     if source != "ambos" and source not in config["sources"]:
         sys.exit(f"{source!r} no está en sources (sources: {', '.join(config['sources'])})")
+    sources = config["sources"] if source == "ambos" else [source]
 
-    modelos: dict[str, object] = {}
-    qvecs: dict[str, np.ndarray] = {}
+    # Textos de los chunks, para mostrarlos. chunk_id es único entre sources (lleva
+    # "book"/"script" dentro), así que basta un único diccionario.
+    chunks = {c["chunk_id"]: c for src in sources for c in chunks_por_source(config, src)}
 
-    # Un ranking por (source, tipo_buscador). Cada entrada: (source, tipo, lista de chunk_ids)
-    rankings: list[tuple[str, str, list[str]]] = []
-    # Posiciones por chunk para anotar en la salida: (source, tipo) -> {chunk_id: pos}
-    posiciones: dict[tuple[str, str], dict[str, int]] = {}
-    chunks_por_source: dict[str, dict[str, dict]] = {}
-
+    # Un ranking por (source, buscador): {("book", "bm25"): [chunk_id, ...], ...}
+    rankings: dict[tuple[str, str], list[str]] = {}
     for src in sources:
-        datos = _cargar_source(config, src, modo)
-        chunks_por_source[src] = datos["chunks"]
-
+        datos = _cargar_indices(config, src, modo)
         if modo in ("bm25", "hibrido"):
             registros = _filtrar_bm25(datos["registros"], titulo)
-            r = ranking_bm25(consulta, datos["pos"], registros, candidatos, src)
-            rankings.append((src, "bm25", r))
-            posiciones[(src, "bm25")] = {cid: i for i, cid in enumerate(r, start=1)}
+            rankings[(src, "bm25")] = ranking_bm25(consulta, datos["pos"], registros, candidatos, src)
         if modo in ("denso", "hibrido"):
-            nombre = datos["modelo"]
-            if nombre not in modelos:
-                from sentence_transformers import SentenceTransformer
+            q_vec = _vector_consulta(datos["modelo"], datos["prefijo"], consulta)
+            matriz, ids = _filtrar_denso(datos["matriz"], datos["ids"], titulo)
+            rankings[(src, "denso")] = ranking_denso(q_vec, matriz, ids, candidatos)
 
-                modelos[nombre] = SentenceTransformer(nombre)
-                qvecs[nombre] = modelos[nombre].encode(
-                    prefijo + consulta, normalize_embeddings=True
-                ).astype(np.float32)
-            matriz, ids = _filtrar_denso(datos["matriz"], datos["ids_densos"], titulo)
-            r = ranking_denso(qvecs[nombre], matriz, ids, candidatos)
-            rankings.append((src, "denso", r))
-            posiciones[(src, "denso")] = {cid: i for i, cid in enumerate(r, start=1)}
+    def fusionar(srcs: list[str]) -> list[tuple[str, float]]:
+        return rrf([r for (s, _), r in rankings.items() if s in srcs and r], k=k_rrf)
 
-    # Fusión global con RRF sobre TODOS los rankings no vacíos
-    listas = [r for _, _, r in rankings if r]
-    fusion = rrf(listas, k=k_rrf)
-
-    def _anotar(cid: str, score: float) -> dict:
-        # Buscar el chunk en el source correspondiente (el prefijo del chunk_id lo dice)
-        src = cid.split(":", 2)[1]  # hp1:book:... -> book
-        info = chunks_por_source.get(src, {}).get(cid, {})
+    def anotar(cid: str, score: float) -> dict:
+        c = chunks[cid]
         return {
             "chunk_id": cid,
-            "source": src,
-            "titulo": _titulo_de_chunk(cid),
-            "text": info.get("text", ""),
+            "source": c["source"],
+            "titulo": _titulo_de(cid),
+            "text": c["text"],
             "score": score,
-            "rank_bm25": posiciones.get((src, "bm25"), {}).get(cid),
-            "rank_denso": posiciones.get((src, "denso"), {}).get(cid),
+            "rank_bm25": _posicion(rankings.get((c["source"], "bm25"), []), cid),
+            "rank_denso": _posicion(rankings.get((c["source"], "denso"), []), cid),
         }
 
-    resultados: dict[str, list[dict]] = {}
-    # Salida por source individual (útil para depurar y para evaluar)
-    for src in sources:
-        listas_src = [r for s, _, r in rankings if s == src and r]
-        fusion_src = rrf(listas_src, k=k_rrf)[:top] if listas_src else []
-        resultados[src] = [_anotar(cid, score) for cid, score in fusion_src]
-    # Fusión global (la que se usa para responder al usuario)
+    resultados = {src: [anotar(cid, s) for cid, s in fusionar([src])[:top]] for src in sources}
     if source == "ambos":
-        resultados["global"] = [_anotar(cid, score) for cid, score in fusion[:top]]
+        resultados["global"] = [anotar(cid, s) for cid, s in fusionar(sources)[:top]]
     return resultados
 
+
+# =============================================================================
+# LÍNEA DE COMANDOS
+# =============================================================================
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Búsqueda híbrida BM25 + densa con RRF.")
@@ -225,10 +242,8 @@ def main() -> None:
     parser.add_argument("--top", type=int, default=3, help="Resultados por bloque de salida")
     parser.add_argument("--candidatos", type=int, default=30, help="Candidatos de cada ranking")
     parser.add_argument("--modo", choices=["hibrido", "bm25", "denso"], default="hibrido")
-    parser.add_argument(
-        "--source", choices=["book", "script", "ambos"], default="ambos",
-        help="Restringe a un tipo de texto (por defecto: ambos)",
-    )
+    parser.add_argument("--source", choices=["book", "script", "ambos"], default="ambos",
+                        help="Restringe a un tipo de texto (por defecto: ambos)")
     parser.add_argument("--titulo", default=None, help="Restringe a un título (p. ej. hp1)")
     args = parser.parse_args()
 
@@ -243,12 +258,9 @@ def main() -> None:
         print(f"\n[{nombre}]")
         if not lista:
             print("  (sin resultados)")
-            continue
         for i, r in enumerate(lista, start=1):
-            print(
-                f"  {i}. {r['chunk_id']} [{r['source']}] score={r['score']:.4f} "
-                f"(bm25: {r['rank_bm25'] or '-'}, denso: {r['rank_denso'] or '-'})"
-            )
+            print(f"  {i}. {r['chunk_id']} [{r['source']}] score={r['score']:.4f} "
+                  f"(bm25: {r['rank_bm25'] or '-'}, denso: {r['rank_denso'] or '-'})")
             print(f"     {r['text'][:160].strip()!r}")
 
 

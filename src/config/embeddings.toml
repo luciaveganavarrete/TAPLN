@@ -1,14 +1,9 @@
-# Configuración de los embeddings: BM25 léxico + densos, índices por source.
-# Rutas relativas a la raíz del proyecto. No toca nada de chunking.toml.
-
 # Títulos cuyos chunks se indexan. Deben existir ya en datos/chunks/
 # (salida de trocear.py). Se ampliará a ["hp1", "hp2", ...] con la saga.
 titulos = ["hp1"]
 
 # Fuentes que se indexan por separado: cada una tiene su vocabulario, su idf,
 # su avgdl y su matriz densa. Se fusionan en la búsqueda con RRF.
-#   book   -> todos los chunks de libro de todos los títulos
-#   script -> todos los chunks de guion de todos los títulos
 sources = ["book", "script"]
 
 [salidas]
@@ -18,22 +13,20 @@ chunks = "datos/chunks"
 embeddings = "datos/embeddings"
 
 [bm25]
-# Parámetros clásicos de BM25 (los de Lucene/Elasticsearch por defecto)
+# Parámetros clásicos de BM25
 # k1: saturación del tf (cuánto importa repetir un término dentro de un chunk)
 # b:  normalización por longitud (0 = sin normalizar, 1 = normalización total)
 k1 = 1.5
 b  = 0.75
-# Términos que aparecen en menos chunks que esto se ignoran al construir el
-# vocabulario (ruido de OCR, erratas que aparecen una sola vez...)
+# Términos que aparecen en menos chunks que esto se ignoran al construir el vocabulario (ruido de OCR, erratas que aparecen una sola vez...)
+# En este caso como es 1 no se ignora nada pero xq hay nombres rarisimos en harry potter, se puede ajustar luego si queremos
 min_df = 1
 
 [denso]
-# Modelo de sentence-transformers para los embeddings densos
-# Inglés:      "BAAI/bge-base-en-v1.5"
-# Multilingüe: "BAAI/bge-m3"  (consultas en español sobre textos en inglés)
-modelo = "sentence-transformers/all-mpnet-base-v2"
+# Modelo para los embeddings densos, admite hasta 512 tokens y nuestros chunks nunca llegan asiq no los corta (bien! :))
+modelo = "BAAI/bge-base-en-v1.5"
 # Tamaño de batch al codificar los chunks (sube si tienes GPU)
 batch_size = 32
-# Prefijo que se añade SOLO a las consultas (los chunks se indexan sin prefijo).
+# Prefijo que se añade SOLO a las consultas (los chunks se indexan sin prefijo). <- IMPORTANTE CAMBIAR SI SE CAMBIA EL MODELO
 # bge-*-en-v1.5 recomienda este prefijo. Para bge-m3, ponlo a "".
 # prefijo_consulta = "Represent this sentence for searching relevant passages: "
