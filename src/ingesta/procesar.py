@@ -8,22 +8,16 @@ Para cada título de la configuración, lee datos/crudo/<titulo>_<tipo>.pages.js
 No se corrige el texto, solo se estructura
  
 Uso (solo librería estándar):
-    python src/ingesta/procesar.py --config src/config/ingesta.toml [--titulo hp1]
+    python -m ingesta.procesar --config src/config/ingesta.toml [--titulo hp1]
 """
 
 import argparse
 import json
 
-from comun import (
-    cargar_paginas,
-    cargar_toml,
-    escribir_jsonl,
-    fuentes_por_titulo,
-    numero_escena,
-    ruta,
-)
-from guion import componer_escenas, extraer_elementos
-from libro import segmentar_libro
+from comun.archivos import cargar_toml, escribir_jsonl, fuentes_por_titulo, ruta
+from ingesta.comun import cargar_paginas, numero_escena
+from ingesta.guion import componer_escenas, extraer_elementos
+from ingesta.libro import segmentar_libro
 
 def procesar_libro(config: dict, fuente: dict) -> tuple[list[dict], dict]:
     """Lee el texto crudo del libro y lo divide en capítulos y párrafos

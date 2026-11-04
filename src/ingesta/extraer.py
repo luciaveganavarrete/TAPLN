@@ -3,12 +3,8 @@
 Guarda, por página, el texto tal cual lo devuelve pdfplumber y las palabras
 con sus coordenadas (para detectar sangrías del guion). No limpia nada
 
-Uso (entorno temporal de uv; no toca pyproject.toml ni uv.lock):
-    uv run --no-project --python 3.11 --with "pdfplumber==0.11.10" \
-        python src/ingesta/extraer.py --config src/config/ingesta.toml [--titulo hp1]
-
-SI YA TENEMOS EL ENTORNO CON UV
-    uv run python src/ingesta/extraer.py --titulo hp1
+Uso, desde la raíz del proyecto:
+    uv run python -m ingesta.extraer --config src/config/ingesta.toml [--titulo hp1]
 """
 
 # Abre cada PDF, recorre sus páginas una a una y guarda, por cada página, el texto y la posición exacta de cada palabra
@@ -19,7 +15,7 @@ from pathlib import Path
 
 import pdfplumber
 
-from comun import cargar_toml, fuentes_por_titulo, ruta
+from comun.archivos import cargar_toml, fuentes_por_titulo, ruta
 
 
 def extraer_pdf(ruta_pdf: Path, ruta_salida: Path) -> int:

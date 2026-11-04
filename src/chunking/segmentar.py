@@ -1,16 +1,16 @@
 """Segmentación de las unidades de la ingesta en chunks.
 
-  - Libro (A3-b): párrafos consecutivos agrupados hasta ~N tokens, sin cruzar capítulo
+  - Libro: párrafos consecutivos agrupados hasta ~N tokens, sin cruzar capítulo
     y sin cortar nunca dentro de un párrafo (salvo que un solo párrafo no quepa).
-  - Guion (A4-a): una escena = un chunk. Si la escena no cabe, se parte entre piezas
+  - Guion: una escena = un chunk. Si la escena no cabe, se parte entre piezas
     (acciones o intervenciones, nunca por dentro de una) y cada trozo repite la cabecera.
 
-Es lógica pura: recibe las unidades (contrato I1) y devuelve chunks (contrato I2),
+Es lógica pura: recibe las unidades y devuelve chunks,
 sin leer ni escribir archivos (eso lo hace trocear.py). Solo librería estándar.
 
 Los tamaños se miden con un contador de tokens que se pasa como función `contar(texto)`.
 Por defecto es una estimación (palabras x 1,5, como dicen las diapositivas); cuando se
-decida el modelo de embeddings (B1) se puede sustituir por su tokenizador real.
+decida el modelo de embeddings se puede sustituir por su tokenizador real.
 """
 
 import math

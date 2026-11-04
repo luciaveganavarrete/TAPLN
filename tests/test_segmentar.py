@@ -8,15 +8,12 @@ Los de la última clase usan el corpus real y se saltan si datos/procesado/ no e
 """
 
 import json
-import sys
 import tomllib
 import unittest
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RAIZ / "src" / "chunking"))
-
-from segmentar import (  # noqa: E402
+from chunking.segmentar import (  # noqa: E402
     _FRASES,
     crear_contador,
     dividir_texto,
@@ -74,7 +71,7 @@ def libro(unidades, **kw):
 
 
 def guion(unidades, **kw):
-    params = dict(objetivo=60, maximo=100, solape_intervenciones=2, minimo=0, corte_en_accion=0.6, contar=contar)
+    params = dict(objetivo=60, maximo=100, solape=2, minimo=0, corte_en_accion=0.6, contar=contar)
     return trocear_guion(unidades, **{**params, **kw})
 
 
@@ -179,7 +176,7 @@ class TestGuion(unittest.TestCase):
 
     def test_cortes_en_mitad_de_conversacion_repiten_dos_intervenciones(self):
         piezas = [dialogo(k, quien="HARRY" if k % 2 else "RON") for k in range(20)]  # sin acciones
-        chunks = guion([escena(1, piezas)], objetivo=40, maximo=60)
+        chunks = guion([escena(1, piezas)], objetivo=40, maximo=60, solape=15)  # solape en tokens: 2 intervenciones de 9
         self.assertGreater(len(chunks), 2)
         for ant, sig in zip(chunks, chunks[1:]):
             ant_piezas, sig_piezas = ant["text"].split("\n\n")[1:], sig["text"].split("\n\n")[1:]
@@ -197,7 +194,7 @@ class TestGuion(unittest.TestCase):
 
     def test_intervencion_mas_larga_que_el_maximo_se_parte_repitiendo_el_personaje(self):
         piezas = [accion(0), f"HARRY: {' '.join(palabras(8, f'f{k}_') + '.' for k in range(10))}", accion(1)]
-        chunks = guion([escena(1, piezas)], objetivo=30, maximo=50, solape_intervenciones=0)
+        chunks = guion([escena(1, piezas)], objetivo=30, maximo=50, solape=0)
         for c in chunks:
             self.assertLessEqual(c["meta"]["n_tokens"], 50)
         trozos = [p for c in chunks for p in c["text"].split("\n\n")[1:] if p.startswith("HARRY: ")]

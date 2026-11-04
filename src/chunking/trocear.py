@@ -7,7 +7,7 @@ Para cada título de la configuración, lee datos/procesado/<titulo>_book.jsonl 
 La lógica está en segmentar.py. No se modifica el texto: solo se agrupa y se reparte.
 
 Uso (solo librería estándar), desde la raíz del proyecto:
-    python src/chunking/trocear.py --config src/config/chunking.toml [--titulo hp1]
+    python -m chunking.trocear --config src/config/chunking.toml [--titulo hp1]
 """
 
 import argparse
@@ -16,11 +16,8 @@ import statistics
 import sys
 from pathlib import Path
 
-# comun.py vive en src/ingesta: los scripts del proyecto importan sus módulos hermanos sin paquete
-sys.path.append(str(Path(__file__).resolve().parent.parent / "ingesta"))
-
-from comun import cargar_toml, escribir_jsonl, ruta  # noqa: E402
-from segmentar import crear_contador, trocear_guion, trocear_libro  # noqa: E402
+from chunking.segmentar import crear_contador, trocear_guion, trocear_libro
+from comun.archivos import cargar_toml, escribir_jsonl, ruta
 
 
 def _leer_jsonl(ruta_jsonl: Path) -> list[dict]:

@@ -15,7 +15,9 @@ src/
     procesar.py           # texto crudo -> unidades (párrafos / escenas)
     libro.py              # segmentación del libro en capítulos y párrafos
     guion.py              # segmentación del guion en escenas
-    comun.py              # utilidades compartidas
+    comun.py              # utilidades propias de la ingesta (ids, líneas, páginas)
+  comun/                  # paquete compartido por ingesta y chunking
+    archivos.py           # cargar_toml, ruta, fuentes_por_titulo, escribir_jsonl
   chunking/
     trocear.py            # unidades -> chunks (lee/escribe archivos)
     segmentar.py          # lógica del chunking, sin E/S
@@ -37,12 +39,13 @@ datos/
 
 ## Ejecución
 
-Siempre desde la **raíz del proyecto** (las rutas del `.toml` son relativas).
+Siempre desde la **raíz del proyecto** (las rutas del `.toml` son relativas) y con `python -m`.
+`pyproject.toml` declara `comun`, `ingesta` y `chunking` como módulos de `src/`, así que `uv run` los deja importables (`uv sync` los instala en modo editable).
 
 ### Paso 1. Extraer el texto crudo de los PDFs
 
 ```bash
-uv run python src/ingesta/extraer.py
+uv run python -m ingesta.extraer
 ```
 
 Crea `datos/crudo/hp1_book.pages.jsonl` y `datos/crudo/hp1_script.pages.jsonl`.
@@ -51,7 +54,7 @@ Solo hay que repetirlo si cambian los PDFs.
 ### Paso 2. Limpiar y segmentar
 
 ```bash
-python3 src/ingesta/procesar.py --config src/config/ingesta.toml
+uv run python -m ingesta.procesar --config src/config/ingesta.toml
 ```
 
 Repetirlo cada vez que se cambie `libro.py`, `guion.py` o `comun.py`.
@@ -69,7 +72,7 @@ Salida en `datos/procesado/`:
 ### Paso 3. Trocear en chunks
 
 ```bash
-python3 src/chunking/trocear.py --config src/config/chunking.toml
+uv run python -m chunking.trocear --config src/config/chunking.toml
 ```
 
 Lee `datos/procesado/hp1_book.jsonl` y `hp1_script.jsonl` y escribe en `datos/chunks/`
@@ -97,7 +100,7 @@ Cómo se trocea (parámetros en `chunking.toml`; tamaños en tokens estimados, p
   anteponerlo al embeber (B5). En el guion, `characters`, `location`, `time` y `pages` son los
   de **toda la escena**, no solo del trozo.
 
-Tests: `python3 -m unittest discover -s tests -v` (los de corpus real se saltan si no hay `datos/`).
+Tests: `uv run python -m unittest discover -s tests -v` (los de corpus real se saltan si no hay `datos/`).
 
 ## Qué hace y qué no hace
 

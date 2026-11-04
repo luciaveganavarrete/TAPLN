@@ -1,16 +1,17 @@
-# Configuración del chunking (M2). Rutas relativas a la raíz del proyecto.
+# Configuración del chunking. Rutas relativas a la raíz del proyecto.
 #
 # Para probar otra configuración (experimentos E2/E3 del plan) se copia este archivo, se
 # cambian los parámetros Y la carpeta "chunks" de [salidas], para no pisar los chunks anteriores:
-#     python src/chunking/trocear.py --config src/config/chunking_200.toml
+#     python -m chunking.trocear --config src/config/chunking_200.toml
 
 # Títulos a trocear (prefijo de los ids y de los nombres de archivo)
 titulos = ["hp1"]
 
 [salidas]
-# Entrada: unidades de la ingesta (contrato I1), salida de procesar.py
+# Entrada: unidades de la ingesta, salida de procesar.py
 procesado = "datos/procesado"
-# Salida: chunks (contrato I2). Va en datos/ porque lleva texto con copyright (fuera de git)
+# Salida: chunks. Va en datos/ porque lleva texto con copyright (fuera de git)
+# VER SI CAMBIAMOS ESTO
 chunks = "datos/chunks"
 
 [tokens]

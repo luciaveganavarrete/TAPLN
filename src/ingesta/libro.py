@@ -5,7 +5,7 @@ Unidad = párrafo, con id <title>:book:chNN:pNNN (num de párrafo dentro del cap
 
 import re
 
-from comun import agrupar_lineas, id_parrafo, unir_lineas
+from ingesta.comun import agrupar_lineas, id_parrafo, unir_lineas
 
 # Signos con los que puede terminar un párrafo 
 # si la última línea de una página no acaba en uno de ellos, se supone que el párrafo sigue en la página siguiente

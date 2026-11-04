@@ -8,7 +8,7 @@ acotación, diálogo o transición. El texto de la escena se reconstruye como
 
 import re
 
-from comun import agrupar_lineas, id_escena, unir_lineas
+from ingesta.comun import agrupar_lineas, id_escena, unir_lineas
 
 # Cabecera de escena: "12 INT. HOGWARTS - GREAT HALL - NIGHT 12" (el num se repite a ambos lados)
 _CABECERA = re.compile(r"^(\d+[A-Z]?)\s+((?:INT|EXT)[\./].*?)\s+\1$")
