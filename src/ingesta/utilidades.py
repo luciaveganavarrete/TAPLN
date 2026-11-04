@@ -1,14 +1,6 @@
-"""Utilidades específicas de la ingesta, compartidas por la limpieza del libro y del guion."""
+"""Utilidades de la ingesta: ids estables y reconstrucción de texto a partir de las palabras del PDF."""
 
-import json
 import re
-from pathlib import Path
-
-def cargar_paginas(ruta: Path) -> list[dict]:
-    """Lee el JSONL que creó extraer.py y devuelve una lista 
-    con un diccionario por página (page, width, height, text, words)"""
-    with ruta.open(encoding="utf-8") as f:
-        return [json.loads(l) for l in f] # convierte cada línea de texto en diccionario
 
 # IDENTIFICADORES ESTABLES
 

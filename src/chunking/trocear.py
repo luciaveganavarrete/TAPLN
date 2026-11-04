@@ -14,15 +14,9 @@ import argparse
 import json
 import statistics
 import sys
-from pathlib import Path
 
 from chunking.segmentar import crear_contador, trocear_guion, trocear_libro
-from comun.archivos import cargar_toml, escribir_jsonl, ruta
-
-
-def _leer_jsonl(ruta_jsonl: Path) -> list[dict]:
-    with ruta_jsonl.open(encoding="utf-8") as f:
-        return [json.loads(linea) for linea in f]
+from comun.archivos import cargar_toml, escribir_jsonl, leer_jsonl, ruta
 
 
 def _tamanos(chunks: list[dict]) -> dict:
@@ -62,8 +56,8 @@ def trocear_titulo(config: dict, titulo: str) -> None:
     contar = crear_contador(config["tokens"]["tokens_por_palabra"])
     libro, guion = config["libro"], config["guion"]
 
-    parrafos = _leer_jsonl(ruta(config, "unidades", titulo, "book"))
-    escenas = _leer_jsonl(ruta(config, "unidades", titulo, "script"))
+    parrafos = leer_jsonl(ruta(config, "unidades", titulo, "book"))
+    escenas = leer_jsonl(ruta(config, "unidades", titulo, "script"))
     chunks = trocear_libro(
         parrafos,
         objetivo=libro["objetivo"],

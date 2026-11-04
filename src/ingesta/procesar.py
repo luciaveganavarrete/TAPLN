@@ -14,10 +14,10 @@ Uso (solo librería estándar):
 import argparse
 import json
 
-from comun.archivos import cargar_toml, escribir_jsonl, fuentes_por_titulo, ruta
-from ingesta.comun import cargar_paginas, numero_escena
+from comun.archivos import cargar_toml, escribir_jsonl, fuentes_por_titulo, leer_jsonl, ruta
 from ingesta.guion import componer_escenas, extraer_elementos
 from ingesta.libro import segmentar_libro
+from ingesta.utilidades import numero_escena
 
 def procesar_libro(config: dict, fuente: dict) -> tuple[list[dict], dict]:
     """Lee el texto crudo del libro y lo divide en capítulos y párrafos
@@ -26,7 +26,7 @@ def procesar_libro(config: dict, fuente: dict) -> tuple[list[dict], dict]:
     titulo = fuente["titulo"]
     # Texto crudo de extraer.py -> párrafos
     # "fuente" lleva los parámetros del libro (pie, salto de párrafo)
-    unidades, est = segmentar_libro(cargar_paginas(ruta(config, "crudo", titulo, "book")), fuente, titulo)
+    unidades, est = segmentar_libro(leer_jsonl(ruta(config, "crudo", titulo, "book")), fuente, titulo)
     print(f"{titulo}/book: {len(est['capitulos'])} capítulos, {len(unidades)} párrafos")
     return unidades, est
 
@@ -40,7 +40,7 @@ def procesar_guion(config: dict, fuente: dict) -> tuple[list[dict], dict]:
     """
     titulo = fuente["titulo"]
     # líneas del PDF -> elementos (cabecera, acción, personaje, diálogo...)
-    elementos, est = extraer_elementos(cargar_paginas(ruta(config, "crudo", titulo, "script")), fuente)
+    elementos, est = extraer_elementos(leer_jsonl(ruta(config, "crudo", titulo, "script")), fuente)
     # elementos -> una escena por unidad (y las acotaciones sin diálogo, para revisarlas)
     unidades, est["acotaciones_huerfanas"] = componer_escenas(elementos, titulo)
  

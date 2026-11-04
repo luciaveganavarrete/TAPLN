@@ -73,3 +73,9 @@ def escribir_jsonl(ruta: Path, registros: list[dict]) -> None:
         for r in registros:
             # ensure_ascii=False conserva los caracteres tal cual (’, “, tildes...) en vez de escaparlos
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def leer_jsonl(ruta: Path) -> list[dict]:
+    """Lee un archivo JSONL (un registro JSON por línea) y devuelve la lista de diccionarios."""
+    with ruta.open(encoding="utf-8") as f:
+        return [json.loads(linea) for linea in f]
