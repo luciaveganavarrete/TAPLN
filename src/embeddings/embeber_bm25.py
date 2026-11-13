@@ -35,9 +35,9 @@ from bisect import bisect_left
 from collections import Counter
 from pathlib import Path
 
-sys.path.append(str(Path(__file__).resolve().parent.parent / "ingesta"))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from comun import cargar_toml, ruta  # noqa: E402
+from comun.archivos import cargar_toml, ruta  # noqa: E402
 
 
 # =============================================================================

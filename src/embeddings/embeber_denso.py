@@ -41,9 +41,9 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.append(str(Path(__file__).resolve().parent.parent / "ingesta"))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from comun import cargar_toml  # noqa: E402
+from comun.archivos import cargar_toml  # noqa: E402
 from embeber_bm25 import chunks_por_source  # noqa: E402  (misma lectura de chunks que BM25)
 
 
