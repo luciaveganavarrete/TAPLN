@@ -1,24 +1,37 @@
-"""Reordenado de resultados con un cross-encoder.
+"""Combinación ponderada del reranker con el RRF.
 
 QUÉ HACE
     Puntúa pares (consulta, chunk) con un modelo que lee los dos textos a la vez. A
     diferencia de BM25 y del denso, no compara representaciones por separado: ve la
-    consulta y el chunk juntos, así que puede desempatar y reordenar mejor el top-N.
+    consulta y el chunk juntos, así que puede inclinar el orden del top-N.
 
 POR QUÉ UN CROSS-ENCODER Y NO UN LLM
     Un cross-encoder pequeño (MiniLM) hace una pasada por par y es viable en CPU; un
     LLM generativo sería mucho más caro para la misma tarea de ordenar.
+
+CÓMO SE COMBINA
+    El reranker NO sustituye al RRF: se suma como una opinión más.
+
+        score_final = score_rrf + peso / (k + posición_rerank)
+
+    Con peso=0 queda el RRF puro; con peso=1 el reranker vale como un ranking
+    BM25/denso completo. El valor por defecto (0.05) solo desempata e inclina.
 
 USO
     Lo usa buscar.py cuando se pasa --rerank. El modelo se carga una sola vez por
     proceso gracias a lru_cache.
 """
 
+from __future__ import annotations
+
 from functools import lru_cache
+
+# (chunk_id, score_rrf, score_rerank, score_final)
+ResultadoOrdenado = tuple[str, float, float, float]
 
 
 @lru_cache(maxsize=None)
-def _modelo(nombre: str, max_length: int):
+def _cargar_cross_encoder(nombre_modelo: str, max_length: int):
     """Carga el CrossEncoder una sola vez por proceso.
 
     La importación va aquí dentro para que --modo bm25 --rerank no cargue torch si
@@ -26,7 +39,7 @@ def _modelo(nombre: str, max_length: int):
     """
     from sentence_transformers import CrossEncoder
 
-    return CrossEncoder(nombre, max_length=max_length)
+    return CrossEncoder(nombre_modelo, max_length=max_length)
 
 
 def puntuar(
@@ -44,8 +57,10 @@ def puntuar(
     """
     if not textos:
         return []
-    scores = _modelo(modelo, max_length).predict(
-        [(consulta, t) for t in textos],
+
+    pares_consulta_chunk = [(consulta, texto) for texto in textos]
+    scores = _cargar_cross_encoder(modelo, max_length).predict(
+        pares_consulta_chunk,
         batch_size=batch_size,
         show_progress_bar=False,
     )
@@ -53,14 +68,37 @@ def puntuar(
 
 
 def ordenar(
-    candidatos: list[tuple[str, float]], puntuaciones: dict[str, float]
-) -> list[tuple[str, float, float]]:
-    """Ordena por score del reranker y devuelve (chunk_id, score_rrf, score_rerank).
+    candidatos_rrf: list[tuple[str, float]],
+    puntuaciones_rerank: dict[str, float],
+    *,
+    peso: float = 0.05,
+    k: int = 60,
+) -> list[ResultadoOrdenado]:
+    """Combina RRF y reranker y devuelve (chunk_id, rrf, rerank, final).
 
-    Desempate: primero el reranker, luego el RRF y por último el chunk_id, para que el
-    resultado sea determinista.
+    El reranker entra como un ranking más: su posición se convierte en
+    `peso / (k + posición)`. Así no puede hundir un chunk con mucho RRF salvo que
+    la diferencia sea pequeña. `k` debe ser el mismo que usa RRF.
     """
-    return sorted(
-        ((cid, rrf, puntuaciones[cid]) for cid, rrf in candidatos),
-        key=lambda x: (-x[2], -x[1], x[0]),
+    posicion_rerank = {
+        chunk_id: posicion
+        for posicion, (chunk_id, _) in enumerate(
+            sorted(
+                candidatos_rrf,
+                key=lambda par: (-puntuaciones_rerank[par[0]], par[0]),
+            ),
+            start=1,
+        )
+    }
+
+    resultados = (
+        (
+            chunk_id,
+            score_rrf,
+            puntuaciones_rerank[chunk_id],
+            score_rrf + peso / (k + posicion_rerank[chunk_id]),
+        )
+        for chunk_id, score_rrf in candidatos_rrf
     )
+
+    return sorted(resultados, key=lambda resultado: (-resultado[3], resultado[0]))

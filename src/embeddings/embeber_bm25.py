@@ -24,6 +24,8 @@ USO (desde la raíz del proyecto)
     python src/embeddings/embeber_bm25.py --source book
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import math
@@ -53,7 +55,7 @@ from comun import cargar_toml, ruta  # noqa: E402
 #      fragmentos sueltos ("t", "s", "ll", "ve"...) se eliminan con la stoplist.
 #   c) Usar un tokenizador de NLTK/spaCy. Descartada: dependencia extra para algo
 #      que aquí se resuelve con una línea.
-_TOKEN = re.compile(r"[a-z0-9]+")
+PATRON_TOKEN = re.compile(r"[a-z0-9]+")
 
 # Stopwords inglesas: palabras tan frecuentes que no discriminan. Su idf ya es casi 0,
 # pero sin quitarlas SUMAN puntuación en cualquier chunk largo y ahogan a la palabra
@@ -68,7 +70,7 @@ _TOKEN = re.compile(r"[a-z0-9]+")
 #   - Verbos de diálogo (said, asked, told): pueden formar parte de una pregunta
 #     legítima ("Who told Harry...?"). Medirlo con el test set sería un experimento.
 #   - Números y nombres propios: pueden ser la respuesta ("seven", "Hagrid").
-_STOP = frozenset("""
+STOPWORDS_INGLES = frozenset("""
 a about above after again against ain all am an and any are aren as at be because been
 before being below between both but by can cannot could couldn did didn do does doesn
 doing don down during each few for from further had hadn has hasn have haven having he
@@ -86,10 +88,10 @@ d ll m re s t ve
 # El guion añade términos del formato (cabeceras INT./EXT., transiciones, marcas
 # "(O.S.)"/"(V.O.)") que no existen en el libro y no aportan significado.
 # Ojo: "o" y "v" son los restos de "O.S." y "V.O." al partir por el punto
-# ("s" ya está en _STOP).
+# ("s" ya está en STOPWORDS_INGLES).
 STOPWORDS: dict[str, frozenset[str]] = {
-    "book": _STOP,
-    "script": _STOP | frozenset({
+    "book": STOPWORDS_INGLES,
+    "script": STOPWORDS_INGLES | frozenset({
         "int", "ext", "ie", "ei",
         "cut", "fade", "dissolve", "smash", "match", "continued", "contd",
         "o", "v",
@@ -99,16 +101,22 @@ STOPWORDS: dict[str, frozenset[str]] = {
 
 def tokenizar(texto: str, source: str) -> list[str]:
     """Minúsculas, trocea en tokens y descarta las stopwords de ese source."""
-    stop = STOPWORDS.get(source, frozenset())
-    return [t for t in _TOKEN.findall(texto.lower()) if t not in stop]
+    stopwords_fuente = STOPWORDS.get(source, frozenset())
+    return [
+        termino
+        for termino in PATRON_TOKEN.findall(texto.lower())
+        if termino not in stopwords_fuente
+    ]
 
 
 # =============================================================================
 # BM25
 # =============================================================================
 
-def _idf(df: int, n: int) -> float:
-    """IDF de BM25 en la variante de Lucene: log(1 + (N - df + 0.5) / (df + 0.5)).
+def idf_bm25(frecuencia_documental: int, total_chunks: int) -> float:
+    """IDF de BM25 en la variante de Lucene.
+
+        idf(df, N) = log(1 + (N - df + 0.5) / (df + 0.5))
 
     Opciones barajadas:
       a) IDF clásico de Robertson-Spärck Jones, log((N - df + 0.5) / (df + 0.5)):
@@ -116,11 +124,16 @@ def _idf(df: int, n: int) -> float:
          un término frecuente acabaría restando puntos.
       b) La variante con el "+1" dentro del log (la elegida): siempre positiva.
     """
-    return math.log(1.0 + (n - df + 0.5) / (df + 0.5))
+    numerador = total_chunks - frecuencia_documental + 0.5
+    denominador = frecuencia_documental + 0.5
+    return math.log(1.0 + numerador / denominador)
 
 
 def construir_indice(
-    chunks: list[dict], k1: float, b: float, source: str
+    chunks_fuente: list[dict],
+    k1: float,
+    b: float,
+    source: str,
 ) -> tuple[list[str], list[dict], dict]:
     """Devuelve (vocabulario, registros por chunk, metadatos del índice).
 
@@ -131,50 +144,68 @@ def construir_indice(
       - b controla la normalización por longitud: 0 = ignorarla, 1 = total. Un chunk
         largo tiene más probabilidades de contener un término "por azar".
     """
-    tokens_por_chunk = [tokenizar(c["text"], source) for c in chunks]
-    n = len(chunks)
+    tokens_por_chunk = [tokenizar(chunk["text"], source) for chunk in chunks_fuente]
+    total_chunks = len(chunks_fuente)
 
     # df = en cuántos chunks aparece cada término (set: cuenta una vez por chunk).
-    df: Counter = Counter()
-    for toks in tokens_por_chunk:
-        df.update(set(toks))
+    frecuencia_documental: Counter[str] = Counter()
+    for tokens_chunk in tokens_por_chunk:
+        frecuencia_documental.update(set(tokens_chunk))
 
     # Vocabulario ORDENADO alfabéticamente: los índices son estables entre ejecuciones
     # y, como consecuencia, los vectores de cada chunk quedan ordenados por índice.
-    vocabulario = sorted(df)
-    pos = {t: i for i, t in enumerate(vocabulario)}
+    vocabulario = sorted(frecuencia_documental)
+    posicion_termino = {termino: indice for indice, termino in enumerate(vocabulario)}
 
     # Longitud medida DESPUÉS de quitar stopwords, igual que el resto del índice.
-    avgdl = sum(len(t) for t in tokens_por_chunk) / n
+    avgdl = sum(len(tokens_chunk) for tokens_chunk in tokens_por_chunk) / total_chunks
 
-    registros = []
-    for chunk, toks in zip(chunks, tokens_por_chunk):
-        dl = len(toks)
-        norma = k1 * (1 - b + b * dl / avgdl)
-        idx, val = [], []
-        for termino, f in sorted(Counter(toks).items()):  # orden alfabético = orden de idx
-            idx.append(pos[termino])
-            val.append(_idf(df[termino], n) * f * (k1 + 1) / (f + norma))
-        registros.append({"chunk_id": chunk["chunk_id"], "idx": idx, "val": val})
+    registros_chunk = []
+    for chunk, tokens_chunk in zip(chunks_fuente, tokens_por_chunk):
+        longitud_chunk = len(tokens_chunk)
+        factor_longitud = k1 * (1 - b + b * longitud_chunk / avgdl)
+        indices_terminos, pesos_bm25 = [], []
+
+        for termino, frecuencia_termino in sorted(Counter(tokens_chunk).items()):
+            indices_terminos.append(posicion_termino[termino])
+            pesos_bm25.append(
+                idf_bm25(frecuencia_documental[termino], total_chunks)
+                * frecuencia_termino
+                * (k1 + 1)
+                / (frecuencia_termino + factor_longitud)
+            )
+
+        registros_chunk.append({
+            "chunk_id": chunk["chunk_id"],
+            "idx": indices_terminos,
+            "val": pesos_bm25,
+        })
 
     # La idf se guarda en el vocabulario solo para poder inspeccionarla a mano.
-    meta = {
+    metadatos = {
         "source": source,
-        "n_chunks": n,
+        "n_chunks": total_chunks,
         "avgdl": avgdl,
         "k1": k1,
         "b": b,
         "n_terminos": len(vocabulario),
-        "idf": {t: _idf(df[t], n) for t in vocabulario},
+        "idf": {
+            termino: idf_bm25(frecuencia_documental[termino], total_chunks)
+            for termino in vocabulario
+        },
     }
-    return vocabulario, registros, meta
+    return vocabulario, registros_chunk, metadatos
 
 
 # =============================================================================
 # CONSULTA (la usa buscar.py)
 # =============================================================================
 
-def vectorizar_consulta(consulta: str, pos: dict[str, int], source: str) -> tuple[list[int], list[float]]:
+def vectorizar_consulta(
+    consulta: str,
+    posicion_termino: dict[str, int],
+    source: str,
+) -> tuple[list[int], list[float]]:
     """Convierte la consulta en un vector disperso: (índices, pesos).
 
     - Sin repetidos y ordenado (set + sorted): así el resultado no depende del orden
@@ -184,36 +215,51 @@ def vectorizar_consulta(consulta: str, pos: dict[str, int], source: str) -> tupl
       Alternativa descartada: ponderar también la consulta por idf; con consultas de
       2-5 palabras el efecto es mínimo y complica el código.
     """
-    idx = sorted({pos[t] for t in tokenizar(consulta, source) if t in pos})
-    return idx, [1.0] * len(idx)
+    indices_terminos = sorted({
+        posicion_termino[termino]
+        for termino in tokenizar(consulta, source)
+        if termino in posicion_termino
+    })
+    return indices_terminos, [1.0] * len(indices_terminos)
 
 
-def similitud(q_idx: list[int], q_val: list[float], d_idx: list[int], d_val: list[float]) -> float:
-    """Producto escalar entre el vector de la consulta y el de un chunk (dispersos).
+def similitud(
+    indices_consulta: list[int],
+    pesos_consulta: list[float],
+    indices_documento: list[int],
+    pesos_documento: list[float],
+) -> float:
+    """Producto escalar entre la consulta y un chunk (vectores dispersos).
 
     Se recorre la CONSULTA (corta) y se busca cada índice en el chunk con búsqueda
-    binaria (d_idx está ordenado desde el indexado).
+    binaria (indices_documento está ordenado desde el indexado).
 
     Por qué así: la versión anterior era un "merge" de dos listas que SOLO funciona
     si ambas están ordenadas; con la consulta en el orden de las palabras daba
     puntuaciones erróneas en silencio. Esta versión no depende del orden de la
     consulta, así que ese fallo no puede repetirse.
     """
-    s = 0.0
-    for i, w in zip(q_idx, q_val):
-        j = bisect_left(d_idx, i)
-        if j < len(d_idx) and d_idx[j] == i:
-            s += w * d_val[j]
-    return s
+    producto_escalar = 0.0
+
+    for indice, peso in zip(indices_consulta, pesos_consulta):
+        posicion = bisect_left(indices_documento, indice)
+        if (
+            posicion < len(indices_documento)
+            and indices_documento[posicion] == indice
+        ):
+            producto_escalar += peso * pesos_documento[posicion]
+
+    return producto_escalar
 
 
 # =============================================================================
 # LECTURA Y ESCRITURA
 # =============================================================================
 
-def leer_jsonl(ruta_jsonl: Path) -> list[dict]:
-    with ruta_jsonl.open(encoding="utf-8") as f:
-        return [json.loads(linea) for linea in f]
+def leer_jsonl(ruta_archivo: Path) -> list[dict]:
+    """Lee un JSONL completo en memoria."""
+    with ruta_archivo.open(encoding="utf-8") as archivo:
+        return [json.loads(linea) for linea in archivo]
 
 
 # Alias para no romper los imports de buscar.py.
@@ -221,17 +267,30 @@ leer_chunks = leer_vectores = leer_jsonl
 
 
 def leer_vocabulario(ruta_json: Path) -> dict:
+    """Lee el JSON de vocabulario y metadatos de BM25."""
     return json.loads(ruta_json.read_text(encoding="utf-8"))
 
 
-def _escribir(carpeta: Path, src: str, vocabulario: list[str], registros: list[dict], meta: dict) -> None:
-    (carpeta / f"{src}_vocabulario.json").write_text(
-        json.dumps({"vocabulario": vocabulario, **meta}, ensure_ascii=False, indent=2),
+def guardar_indice(
+    carpeta_salida: Path,
+    source: str,
+    vocabulario: list[str],
+    registros_chunk: list[dict],
+    metadatos: dict,
+) -> None:
+    """Guarda el vocabulario y los vectores BM25 de una fuente."""
+    (carpeta_salida / f"{source}_vocabulario.json").write_text(
+        json.dumps(
+            {"vocabulario": vocabulario, **metadatos},
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
-    with (carpeta / f"{src}_vectores.jsonl").open("w", encoding="utf-8") as f:
-        for r in registros:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+    with (carpeta_salida / f"{source}_vectores.jsonl").open("w", encoding="utf-8") as archivo:
+        for registro in registros_chunk:
+            archivo.write(json.dumps(registro, ensure_ascii=False) + "\n")
 
 
 # =============================================================================
@@ -239,40 +298,52 @@ def _escribir(carpeta: Path, src: str, vocabulario: list[str], registros: list[d
 # =============================================================================
 
 def chunks_por_source(config: dict, source: str) -> list[dict]:
-    """Chunks de TODOS los títulos de un source."""
-    chunks: list[dict] = []
-    for t in config["titulos"]:
-        ruta_chunks = ruta(config, "chunks", t)
+    """Devuelve los chunks de TODOS los títulos de un source."""
+    chunks_fuente: list[dict] = []
+
+    for titulo in config["titulos"]:
+        ruta_chunks = ruta(config, "chunks", titulo)
         if not ruta_chunks.exists():
-            sys.exit(f"{t}: no hay chunks: ejecuta antes src/chunking/trocear.py")
-        chunks.extend(c for c in leer_jsonl(ruta_chunks) if c["source"] == source)
-    return chunks
+            sys.exit(f"{titulo}: no hay chunks: ejecuta antes src/chunking/trocear.py")
+        chunks_fuente.extend(
+            chunk for chunk in leer_jsonl(ruta_chunks) if chunk["source"] == source
+        )
+
+    return chunks_fuente
 
 
 def embeber_bm25(config: dict, source: str | None = None) -> None:
-    sources = config["sources"]
+    """Construye y guarda los índices BM25 de las fuentes solicitadas."""
+    fuentes = list(config["sources"])
     if source:
-        if source not in sources:
-            sys.exit(f"{source!r} no está en sources (sources: {', '.join(sources)})")
-        sources = [source]
+        if source not in fuentes:
+            sys.exit(f"{source!r} no está en sources (sources: {', '.join(fuentes)})")
+        fuentes = [source]
 
-    params = config.get("bm25", {})
-    k1 = float(params.get("k1", 1.5))  # valores por defecto de Lucene/Elasticsearch
-    b = float(params.get("b", 0.75))
+    parametros_bm25 = config.get("bm25", {})
+    # Valores por defecto de Lucene/Elasticsearch.
+    k1 = float(parametros_bm25.get("k1", 1.5))
+    b = float(parametros_bm25.get("b", 0.75))
 
-    carpeta = Path(config["salidas"]["embeddings"])
-    carpeta.mkdir(parents=True, exist_ok=True)
+    carpeta_salida = Path(config["salidas"]["embeddings"])
+    carpeta_salida.mkdir(parents=True, exist_ok=True)
 
-    for src in sources:
-        chunks = chunks_por_source(config, src)
-        if not chunks:
-            print(f"{src}: sin chunks, se omite")
+    for fuente in fuentes:
+        chunks_fuente = chunks_por_source(config, fuente)
+        if not chunks_fuente:
+            print(f"{fuente}: sin chunks, se omite")
             continue
-        vocabulario, registros, meta = construir_indice(chunks, k1, b, src)
-        _escribir(carpeta, src, vocabulario, registros, meta)
+
+        vocabulario, registros_chunk, metadatos = construir_indice(
+            chunks_fuente,
+            k1,
+            b,
+            fuente,
+        )
+        guardar_indice(carpeta_salida, fuente, vocabulario, registros_chunk, metadatos)
         print(
-            f"{src}: {meta['n_chunks']} chunks, {len(vocabulario)} términos, "
-            f"avgdl={meta['avgdl']:.1f} (k1={k1}, b={b})"
+            f"{fuente}: {metadatos['n_chunks']} chunks, {len(vocabulario)} términos, "
+            f"avgdl={metadatos['avgdl']:.1f} (k1={k1}, b={b})"
         )
 
 

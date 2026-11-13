@@ -31,7 +31,7 @@ Opciones y pros y contras completos en `doc/plan.md`, sección 2. Aquí solo que
 | B1 | Embeddings | | |
 | B2 | Almacén vectorial | | |
 | B3 | Recuperación base | | |
-| B4 | Reranking | | |
+| B4 | Reranking | Cross-encoder `ms-marco-MiniLM-L6-v2` combinado con RRF ponderado (`peso=0.05`) sobre los 20 mejores chunks de cada bloque | Un cross-encoder pequeño es viable en CPU; sumarlo como ranking ponderado evita que sustituya al RRF y permite desempatar sin hundir resultados con más consenso. |
 | B5 | Contexto en el chunk | | |
 | B6 | Preguntas comparativas | | |
 
