@@ -1,0 +1,44 @@
+# Títulos cuyos chunks se indexan. Deben existir ya en datos/chunks/
+# (salida de trocear.py). Se ampliará a ["hp1", "hp2", ...] con la saga.
+titulos = ["hp1"]
+
+# Fuentes que se indexan por separado: cada una tiene su vocabulario, su idf,
+# su avgdl y su matriz densa. Se fusionan en la búsqueda con RRF.
+sources = ["book", "script"]
+
+[salidas]
+# Entrada: chunks (contrato I2), salida de trocear.py
+chunks = "datos/chunks"
+# Salida: vocabularios, vectores BM25 y matrices densas, por source
+embeddings = "datos/embeddings"
+
+[bm25]
+# Parámetros clásicos de BM25
+# k1: saturación del tf (cuánto importa repetir un término dentro de un chunk)
+# b:  normalización por longitud (0 = sin normalizar, 1 = normalización total)
+k1 = 1.5
+b  = 0.75
+# Términos que aparecen en menos chunks que esto se ignoran al construir el vocabulario (ruido de OCR, erratas que aparecen una sola vez...)
+# En este caso como es 1 no se ignora nada pero xq hay nombres rarisimos en harry potter, se puede ajustar luego si queremos
+min_df = 1
+
+[denso]
+# Modelo para los embeddings densos, admite hasta 512 tokens y nuestros chunks nunca llegan asiq no los corta (bien! :))
+modelo = "BAAI/bge-base-en-v1.5"
+# Tamaño de batch al codificar los chunks (sube si tienes GPU)
+batch_size = 32
+# Prefijo que se añade SOLO a las consultas (los chunks se indexan sin prefijo). <- IMPORTANTE CAMBIAR SI SE CAMBIA EL MODELO
+# bge-*-en-v1.5 recomienda este prefijo. Para bge-m3, ponlo a "".
+# prefijo_consulta = "Represent this sentence for searching relevant passages: "
+
+[rerank]
+# Cross-encoder que inclina el top-N ya fusionado con RRF. Es opcional: solo se usa
+# con --rerank en buscar.py. No es un LLM: es un BERT pequeño y viable en CPU.
+modelo = "cross-encoder/ms-marco-MiniLM-L6-v2"
+# Chunks que se puntúan por bloque (book, script y global) antes de cortar a --top.
+candidatos = 10
+batch_size = 16
+max_length = 512
+# Peso del reranker como fracción de un ranking BM25/denso. 0 = RRF puro;
+# 1 = una opinión más con el mismo peso que un ranking. 0.05 solo inclina.
+peso = 0.05
