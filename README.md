@@ -44,19 +44,20 @@ Siempre desde la **raíz del proyecto** (las rutas del `.toml` son relativas) y 
 
 ### Todo seguido (hasta los embeddings)
 
-En Windows, desde la raíz:
+Desde la raíz del proyecto:
 
-```powershell
-.\ejecutar_hasta_embeddings.ps1
+```bash
+python3 ejecutar_hasta_embeddings.py
 ```
 
-Ejecuta los pasos 1-4 seguidos y se detiene en el primer error. Si los PDFs no han cambiado:
+En Windows, si no existe `python3`, usa `python` o `py`. Ejecuta los pasos 1-4 seguidos y
+se detiene en el primer error. Si los PDFs no han cambiado:
 
-```powershell
-.\ejecutar_hasta_embeddings.ps1 -SinExtraer
+```bash
+python3 ejecutar_hasta_embeddings.py --sin-extraer
 ```
 
-Para un solo título: `.\ejecutar_hasta_embeddings.ps1 -SinExtraer -Titulo hp1`.
+Para un solo título: `python3 ejecutar_hasta_embeddings.py --sin-extraer --titulo hp1`.
 
 ### Paso 1. Extraer el texto crudo de los PDFs
 
