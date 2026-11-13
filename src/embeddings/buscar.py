@@ -34,11 +34,13 @@ USO (desde la raíz del proyecto)
     python src/embeddings/buscar.py "the gamekeeper's gift" --modo denso
     python src/embeddings/buscar.py "Hagrid" --source book --top 5
     python src/embeddings/buscar.py "Hagrid" --titulo hp1 --candidatos 50
+    python src/embeddings/buscar.py "the gamekeeper's gift" --rerank
 """
 
 import argparse
 import heapq
 import json
+import re
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -53,24 +55,41 @@ from embeber_bm25 import (  # noqa: E402
     leer_vectores,
     leer_vocabulario,
     similitud,
+    tokenizar,
     vectorizar_consulta,
 )
+from rerank import ordenar, puntuar  # noqa: E402
 
 
 # =============================================================================
 # LÓGICA PURA (sin lectura de archivos)
 # =============================================================================
+def rrf(rankings: dict[tuple[str, str], list[str]], k: int = 60) -> list[tuple[str, float]]:
+    """Fusiona rankings con RRF ponderado.
 
-def rrf(rankings: list[list[str]], k: int = 60) -> list[tuple[str, float]]:
-    """Fusiona rankings (listas de chunk_id, el mejor primero) con RRF.
+    `rankings` es {(source, tipo): [chunk_id, ...]}, p. ej.
+        {("book", "bm25"): [...], ("book", "denso"): [...], ...}
 
-    Devuelve [(chunk_id, puntuación)] de mayor a menor. Los empates se resuelven por
-    chunk_id para que el resultado sea siempre el mismo.
+    Los pesos se fijan aquí dentro, por clave. Lo que no esté en PESOS pesa 1.0.
+        puntuación_RRF(chunk) = Σ_r  PESOS.get(r, 1.0) / (k + posición_r(chunk))
     """
+    # Ajusta aquí los pesos por (source, tipo). Los que no aparezcan, pesan 1.0.
+    PESOS = {
+        ("book",   "bm25"):  1.0,
+        ("book",   "denso"): 1.0,
+        ("script", "bm25"):  1.0,
+        ("script", "denso"): 1.0
+    }
+
     puntos: dict[str, float] = {}
-    for ranking in rankings:
+    for (src, tipo), ranking in rankings.items():
+        if not ranking:
+            continue
+        peso = PESOS.get((src, tipo), 1.0)
+        if peso == 0.0:
+            continue
         for pos, cid in enumerate(ranking, start=1):
-            puntos[cid] = puntos.get(cid, 0.0) + 1.0 / (k + pos)
+            puntos[cid] = puntos.get(cid, 0.0) + peso / (k + pos)
     return sorted(puntos.items(), key=lambda p: (-p[1], p[0]))
 
 
@@ -98,6 +117,54 @@ def _posicion(ranking: list[str], chunk_id: str) -> int | None:
 def _titulo_de(chunk_id: str) -> str:
     """hp1:book:ch03:c004 -> hp1."""
     return chunk_id.split(":", 1)[0]
+
+
+# Fin de frase aproximado: signo de cierre + espacio(s) antes de mayúscula, comilla o paréntesis.
+_FRASES = re.compile(r"(?<=[.!?…])\s+(?=[A-Z\"“'(])")
+
+MAX_CARACTERES_TROZO = 300
+
+
+def trozo_relevante(texto: str, consulta: str, source: str, max_chars: int = MAX_CARACTERES_TROZO) -> str:
+    """Devuelve solo la parte del chunk donde está la respuesta a la consulta.
+
+    En vez de mostrar siempre el principio del chunk (que puede no tener nada que ver con
+    la pregunta), se parte el texto en frases y se busca la ventana de frases consecutivas
+    que más términos de la consulta cubre sin pasar de `max_chars`:
+      a) Mostrar una sola frase. Descartada: la respuesta puede estar en la frase siguiente
+         a la que contiene los términos de la consulta.
+      b) La ventana elegida. Cubre varios términos a la vez y no corta frases a mitad.
+
+    Si ningún término de la consulta aparece (p. ej. una paráfrasis que solo acierta el
+    buscador denso), se muestra el principio del chunk, como antes.
+    """
+    terminos = set(tokenizar(consulta, source))
+    frases = [f for f in _FRASES.split(texto) if f.strip()]
+    if not terminos or not frases:
+        return texto[:max_chars].strip()
+
+    puntos = [len(terminos & set(tokenizar(f, source))) for f in frases]
+    mejor = (0, 1, puntos[0])
+    for i in range(len(frases)):
+        for j in range(i + 1, len(frases) + 1):
+            if j > i + 1 and len(" ".join(frases[i:j])) > max_chars:
+                break
+            total = sum(puntos[i:j])
+            if total > mejor[2] or (total == mejor[2] and (j - i) < (mejor[1] - mejor[0])):
+                mejor = (i, j, total)
+
+    i, j, total = mejor
+    if total == 0:
+        return texto[:max_chars].strip()
+
+    trozo = " ".join(frases[i:j]).strip()
+    if len(trozo) <= max_chars:
+        return trozo
+    # Una frase sola ya supera el tope: se recorta alrededor de la primera coincidencia.
+    bajo = trozo.lower()
+    pos = min((bajo.find(t) for t in terminos if t in bajo), default=0)
+    inicio = max(0, pos - max_chars // 3)
+    return trozo[inicio:inicio + max_chars].strip()
 
 
 # El filtro por título se aplica ANTES de rankear, no después: si se filtrase después,
@@ -173,26 +240,43 @@ def buscar(
     config: dict,
     consulta: str,
     top: int = 5,
-    candidatos: int = 30,
+    candidatos: int = 10,
     modo: str = "hibrido",
     source: str = "ambos",
     titulo: str | None = None,
     k_rrf: int = 60,
+    rerank: bool = False,
+    rerank_candidatos: int | None = None,
+    rerank_modelo: str | None = None,
 ) -> dict[str, list[dict]]:
     """Devuelve {bloque: [resultado, ...]} (ver la descripción del módulo).
 
-    Cada resultado: chunk_id, source, titulo, text, score (RRF), rank_bm25, rank_denso.
-    rank_* es la posición del chunk en ese ranking, o None si no estaba entre los
-    `candidatos` de ese buscador.
+    Cada resultado: chunk_id, source, titulo, text, score (RRF), score_rerank,
+    rank_bm25, rank_denso. rank_* es la posición del chunk en ese ranking, o None si no
+    estaba entre los `candidatos` de ese buscador.
 
     `candidatos` es cuántos chunks aporta cada ranking ANTES de fusionar. Es un tope
     duro: un chunk fuera de los candidatos de todos los rankings no puede salir nunca,
     por muy bueno que sea. Subirlo (50-100) mejora la cobertura a costa de nada
     apreciable con un corpus de unos cientos de chunks.
+
+    Con `rerank=True` se reordena cada bloque con el cross-encoder de [rerank] usando
+    `rerank_candidatos` chunks (20 por defecto). Si no, `score_rerank` es None.
     """
     if source != "ambos" and source not in config["sources"]:
         sys.exit(f"{source!r} no está en sources (sources: {', '.join(config['sources'])})")
     sources = config["sources"] if source == "ambos" else [source]
+
+    params_rerank = config.get("rerank", {})
+    modelo_rerank = rerank_modelo or params_rerank.get(
+        "modelo", "cross-encoder/ms-marco-MiniLM-L6-v2"
+    )
+    candidatos_rerank = (
+        int(params_rerank.get("candidatos", 20))
+        if rerank_candidatos is None
+        else rerank_candidatos
+    )
+    n_bloque = max(top, candidatos_rerank) if rerank else top
 
     # Textos de los chunks, para mostrarlos. chunk_id es único entre sources (lleva
     # "book"/"script" dentro), así que basta un único diccionario.
@@ -211,9 +295,29 @@ def buscar(
             rankings[(src, "denso")] = ranking_denso(q_vec, matriz, ids, candidatos)
 
     def fusionar(srcs: list[str]) -> list[tuple[str, float]]:
-        return rrf([r for (s, _), r in rankings.items() if s in srcs and r], k=k_rrf)
+        return rrf({clave: r for clave, r in rankings.items() if clave[0] in srcs and r}, k=k_rrf)
 
-    def anotar(cid: str, score: float) -> dict:
+    bloques = {src: fusionar([src])[:n_bloque] for src in sources}
+    if source == "ambos":
+        bloques["global"] = fusionar(sources)[:n_bloque]
+
+    puntuaciones: dict[str, float] = {}
+    if rerank:
+        ids = sorted({cid for lista in bloques.values() for cid, _ in lista})
+        puntuaciones = dict(
+            zip(
+                ids,
+                puntuar(
+                    consulta,
+                    [chunks[cid]["text"] for cid in ids],
+                    modelo=modelo_rerank,
+                    batch_size=int(params_rerank.get("batch_size", 16)),
+                    max_length=int(params_rerank.get("max_length", 512)),
+                ),
+            )
+        )
+
+    def anotar(cid: str, score: float, score_rerank: float | None) -> dict:
         c = chunks[cid]
         return {
             "chunk_id": cid,
@@ -221,13 +325,18 @@ def buscar(
             "titulo": _titulo_de(cid),
             "text": c["text"],
             "score": score,
+            "score_rerank": score_rerank,
             "rank_bm25": _posicion(rankings.get((c["source"], "bm25"), []), cid),
             "rank_denso": _posicion(rankings.get((c["source"], "denso"), []), cid),
         }
 
-    resultados = {src: [anotar(cid, s) for cid, s in fusionar([src])[:top]] for src in sources}
-    if source == "ambos":
-        resultados["global"] = [anotar(cid, s) for cid, s in fusionar(sources)[:top]]
+    resultados = {}
+    for nombre, lista in bloques.items():
+        if rerank:
+            ordenados = ordenar(lista, puntuaciones)
+        else:
+            ordenados = [(cid, score, None) for cid, score in lista]
+        resultados[nombre] = [anotar(cid, score, sr) for cid, score, sr in ordenados[:top]]
     return resultados
 
 
@@ -245,23 +354,37 @@ def main() -> None:
     parser.add_argument("--source", choices=["book", "script", "ambos"], default="ambos",
                         help="Restringe a un tipo de texto (por defecto: ambos)")
     parser.add_argument("--titulo", default=None, help="Restringe a un título (p. ej. hp1)")
+    parser.add_argument("--rerank", action="store_true",
+                        help="Reordena cada bloque con un cross-encoder")
+    parser.add_argument("--rerank-candidatos", type=int, default=None,
+                        help="Chunks que se reordenan por bloque (por defecto, [rerank].candidatos)")
+    parser.add_argument("--rerank-modelo", default=None,
+                        help="Sobrescribe [rerank].modelo")
     args = parser.parse_args()
 
     res = buscar(
         cargar_toml(args.config), args.consulta,
         top=args.top, candidatos=args.candidatos,
         modo=args.modo, source=args.source, titulo=args.titulo,
+        rerank=args.rerank, rerank_candidatos=args.rerank_candidatos,
+        rerank_modelo=args.rerank_modelo,
     )
     print(f"consulta: {args.consulta!r}  modo={args.modo}  source={args.source}"
-          + (f"  titulo={args.titulo}" if args.titulo else ""))
+          + (f"  titulo={args.titulo}" if args.titulo else "")
+          + (f"  rerank=on" if args.rerank else ""))
     for nombre, lista in res.items():
         print(f"\n[{nombre}]")
         if not lista:
             print("  (sin resultados)")
         for i, r in enumerate(lista, start=1):
-            print(f"  {i}. {r['chunk_id']} [{r['source']}] score={r['score']:.4f} "
+            extra = (
+                f" rerank={r['score_rerank']:.4f}"
+                if r["score_rerank"] is not None
+                else ""
+            )
+            print(f"  {i}. {r['chunk_id']} [{r['source']}] score={r['score']:.4f}{extra} "
                   f"(bm25: {r['rank_bm25'] or '-'}, denso: {r['rank_denso'] or '-'})")
-            print(f"     {r['text'][:160].strip()!r}")
+            print(f"     {trozo_relevante(r['text'], args.consulta, r['source'])!r}")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,8 @@
 """Índice BM25 (búsqueda léxica) de los chunks: un índice por `source` (book, script).
 
-QUÉ HACE
-    Lee los chunks de todos los títulos, tokeniza su texto y guarda, para cada chunk,
-    el peso BM25 de cada término que contiene. buscar.py usa esos pesos para puntuar
-    una consulta.
+Lee los chunks de todos los títulos, tokeniza su texto y guarda, para cada chunk,
+el peso BM25 de cada término que contiene. buscar.py usa esos pesos para puntuar
+una consulta.
 
 POR QUÉ UN ÍNDICE POR SOURCE Y NO UNO POR TÍTULO NI UNO GLOBAL
     La idf de un término depende de en cuántos chunks aparece. Si mezclásemos libro y

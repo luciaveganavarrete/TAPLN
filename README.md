@@ -184,11 +184,18 @@ cuatro rankings heterogéneos sin tener que normalizar sus puntuaciones.
 | `--titulo hp1` | Restringe a un título (filtra por el prefijo del `chunk_id`) |
 | `--top N` | Resultados por bloque de salida (por defecto 3) |
 | `--candidatos N` | Chunks que aporta cada ranking antes de fusionar (por defecto 30) |
+| `--rerank` | Reordena cada bloque con el cross-encoder de `[rerank]` (por defecto, `ms-marco-MiniLM-L6-v2`) |
+| `--rerank-candidatos N` | Chunks que se reordenan por bloque antes de cortar a `--top` (por defecto 20) |
+| `--rerank-modelo NOMBRE` | Sobrescribe el modelo de `[rerank]` |
 
 La salida imprime tres bloques: `[book]`, `[script]` (cada buscador por separado, para
 depurar y evaluar) y `[global]` (la fusión de los cuatro rankings, que es la que se usa
-para responder). Cada resultado lleva `score` (RRF), `rank_bm25` y `rank_denso` (la
-posición en cada ranking, o `-` si no aparece), para ver de dónde viene.
+para responder). Cada resultado lleva `score` (RRF), `score_rerank` (solo con
+`--rerank`), `rank_bm25` y `rank_denso` (la posición en cada ranking, o `-` si no
+aparece), para ver de dónde viene.
+
+El reranking es opcional y se aplica sobre los 20 mejores chunks de cada bloque; el
+score del cross-encoder se usa solo para ordenar, no se mezcla con el RRF.
 
 Ejemplos:
 
@@ -199,4 +206,10 @@ python src/embeddings/buscar.py "the gamekeeper's gift" --modo denso
 
 # acotar a un libro y a un tipo de texto
 python src/embeddings/buscar.py "Hagrid" --source book --titulo hp1 --top 5
+
+# reordenar los tres bloques con el cross-encoder
+python src/embeddings/buscar.py "the gamekeeper's gift" --rerank
+
+# prueba rápida del reranking (descarga el modelo la primera vez)
+python src/embeddings/probar_rerank.py
 ```

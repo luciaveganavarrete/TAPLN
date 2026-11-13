@@ -30,3 +30,12 @@ batch_size = 32
 # Prefijo que se añade SOLO a las consultas (los chunks se indexan sin prefijo). <- IMPORTANTE CAMBIAR SI SE CAMBIA EL MODELO
 # bge-*-en-v1.5 recomienda este prefijo. Para bge-m3, ponlo a "".
 # prefijo_consulta = "Represent this sentence for searching relevant passages: "
+
+[rerank]
+# Cross-encoder que reordena el top-N ya fusionado con RRF. Es opcional: solo se usa
+# con --rerank en buscar.py. No es un LLM: es un BERT pequeño y viable en CPU.
+modelo = "cross-encoder/ms-marco-MiniLM-L6-v2"
+# Chunks que se reordenan por bloque (book, script y global) antes de cortar a --top.
+candidatos = 20
+batch_size = 16
+max_length = 512
