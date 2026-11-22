@@ -29,7 +29,7 @@ modelo = "BAAI/bge-base-en-v1.5"
 batch_size = 32
 # Prefijo que se añade SOLO a las consultas (los chunks se indexan sin prefijo). <- IMPORTANTE CAMBIAR SI SE CAMBIA EL MODELO
 # bge-*-en-v1.5 recomienda este prefijo. Para bge-m3, ponlo a "".
-# prefijo_consulta = "Represent this sentence for searching relevant passages: "
+prefijo_consulta = "Represent this sentence for searching relevant passages: "
 
 [rerank]
 # Cross-encoder que inclina el top-N ya fusionado con RRF. Es opcional: solo se usa
