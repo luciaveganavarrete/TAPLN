@@ -93,9 +93,12 @@ STOPWORDS: dict[str, frozenset[str]] = {
     "book": STOPWORDS_INGLES,
     "script": STOPWORDS_INGLES | frozenset({
         "int", "ext", "ie", "ei",
-        "cut", "fade", "dissolve", "smash", "match", "continued", "contd",
+        "cut", "fade", "dissolve", "smash", "continued", "contd",
         "o", "v",
     }),
+    # "match" NO está: aunque exista la transición "MATCH CUT", en hp1 solo aparece como
+    # palabra real ("Quidditch match", "rugby match", "A match STRIKES") y quitarla hacía
+    # imposible buscar el partido de Quidditch en el guion.
 }
 
 
