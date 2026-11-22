@@ -27,7 +27,6 @@ USO (desde la raíz del proyecto)
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import re
@@ -38,7 +37,8 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from comun.archivos import cargar_toml, ruta  # noqa: E402
+from comun.archivos import cargar_toml  # noqa: E402
+from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
 
 
 # =============================================================================
@@ -261,16 +261,6 @@ def similitud(
 # LECTURA Y ESCRITURA
 # =============================================================================
 
-def leer_jsonl(ruta_archivo: Path) -> list[dict]:
-    """Lee un JSONL completo en memoria."""
-    with ruta_archivo.open(encoding="utf-8") as archivo:
-        return [json.loads(linea) for linea in archivo]
-
-
-# Alias para no romper los imports de buscar.py.
-leer_chunks = leer_vectores = leer_jsonl
-
-
 def leer_vocabulario(ruta_json: Path) -> dict:
     """Lee el JSON de vocabulario y metadatos de BM25."""
     return json.loads(ruta_json.read_text(encoding="utf-8"))
@@ -301,38 +291,6 @@ def guardar_indice(
 # =============================================================================
 # ORQUESTACIÓN
 # =============================================================================
-
-def huella_chunks(chunks_fuente: list[dict]) -> str:
-    """Hash SHA-256 de los ids y textos de los chunks, en orden.
-
-    Se guarda en cada índice al crearlo y buscar.py lo recalcula al cargarlo: si los
-    chunks cambiaron (se volvió a trocear) y el índice no se regeneró, no coinciden y
-    se avisa, en vez de devolver resultados desalineados sin ningún error.
-    El separador \\0 evita que dos chunks distintos den la misma huella al juntar textos.
-    """
-    resumen = hashlib.sha256()
-    for chunk in chunks_fuente:
-        resumen.update(chunk["chunk_id"].encode("utf-8"))
-        resumen.update(b"\0")
-        resumen.update(chunk["text"].encode("utf-8"))
-        resumen.update(b"\0")
-    return resumen.hexdigest()
-
-
-def chunks_por_source(config: dict, source: str) -> list[dict]:
-    """Devuelve los chunks de TODOS los títulos de un source."""
-    chunks_fuente: list[dict] = []
-
-    for titulo in config["titulos"]:
-        ruta_chunks = ruta(config, "chunks", titulo)
-        if not ruta_chunks.exists():
-            sys.exit(f"{titulo}: no hay chunks: ejecuta antes src/chunking/trocear.py")
-        chunks_fuente.extend(
-            chunk for chunk in leer_jsonl(ruta_chunks) if chunk["source"] == source
-        )
-
-    return chunks_fuente
-
 
 def embeber_bm25(config: dict, source: str | None = None) -> None:
     """Construye y guarda los índices BM25 de las fuentes solicitadas."""

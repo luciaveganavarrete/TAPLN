@@ -52,11 +52,9 @@ import numpy as np
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from comun.archivos import cargar_toml  # noqa: E402
+from comun.archivos import cargar_toml, leer_jsonl  # noqa: E402
+from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
 from embeber_bm25 import (  # noqa: E402
-    chunks_por_source,
-    huella_chunks,
-    leer_vectores,
     leer_vocabulario,
     similitud,
     tokenizar,
@@ -325,7 +323,7 @@ class IndiceBM25:
         return cls(
             source=source,
             posicion_termino={termino: indice for indice, termino in enumerate(vocabulario)},
-            registros_chunk=leer_vectores(archivo_vectores),
+            registros_chunk=leer_jsonl(archivo_vectores),
         )
 
     def rankear(self, consulta: str, limite: int, titulo: str | None) -> list[str]:

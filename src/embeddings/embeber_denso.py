@@ -44,7 +44,7 @@ import numpy as np
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from comun.archivos import cargar_toml  # noqa: E402
-from embeber_bm25 import chunks_por_source, huella_chunks  # noqa: E402  (misma lectura y huella que BM25)
+from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
 
 
 @dataclass(frozen=True)
