@@ -451,12 +451,24 @@ class BuscadorHibrido:
         self.carpeta_embeddings = Path(config["salidas"]["embeddings"])
         self._indices_bm25: dict[str, IndiceBM25] = {}
         self._indices_densos: dict[str, IndiceDenso] = {}
+        self._chunks_por_fuente: dict[str, list[dict]] = {}
         self._huellas: dict[str, str] = {}
+
+    def _chunks_fuente(self, fuente: str) -> list[dict]:
+        """Chunks de una fuente, leídos de disco una sola vez por buscador.
+
+        Al evaluar muchas preguntas con el mismo BuscadorHibrido, así no se releen los
+        JSONL en cada consulta. Si los chunks cambian en disco, hay que crear otro
+        BuscadorHibrido (la caché vive solo en este objeto).
+        """
+        if fuente not in self._chunks_por_fuente:
+            self._chunks_por_fuente[fuente] = chunks_por_source(self.config, fuente)
+        return self._chunks_por_fuente[fuente]
 
     def _huella_actual(self, fuente: str) -> str:
         """Huella de los chunks actuales de una fuente (calculada una vez por buscador)."""
         if fuente not in self._huellas:
-            self._huellas[fuente] = huella_chunks(chunks_por_source(self.config, fuente))
+            self._huellas[fuente] = huella_chunks(self._chunks_fuente(fuente))
         return self._huellas[fuente]
 
     def buscar(
@@ -554,7 +566,7 @@ class BuscadorHibrido:
         return {
             chunk["chunk_id"]: chunk
             for fuente in fuentes
-            for chunk in chunks_por_source(self.config, fuente)
+            for chunk in self._chunks_fuente(fuente)
         }
 
     def _indice_bm25(self, fuente: str) -> IndiceBM25:
