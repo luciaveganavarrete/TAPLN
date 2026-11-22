@@ -69,7 +69,8 @@ MAX_CARACTERES_TROZO = 300
 MODELO_RERANK_POR_DEFECTO = "cross-encoder/ms-marco-MiniLM-L6-v2"
 RERANK_CANDIDATOS_POR_DEFECTO = 20
 
-# Peso de cada ranking dentro del RRF. Lo que no aparezca aquí pesa 1.0.
+# Pesos por defecto de cada ranking dentro del RRF (todos iguales). Se usan cuando
+# embeddings.toml no tiene [rrf.pesos]; lo que pongan allí sustituye a estos valores.
 PESOS_RANKINGS: dict[tuple[str, str], float] = {
     ("book", "bm25"): 1.0,
     ("book", "denso"): 1.0,
@@ -85,25 +86,45 @@ PATRON_FIN_FRASE = re.compile(r"(?<=[.!?…])\s+(?=[A-Z\"“'(])")
 # LÓGICA PURA (sin lectura de archivos)
 # =============================================================================
 
+def k_rrf_de_config(config: dict) -> int:
+    """`k` del RRF según [rrf] k del toml, o el valor por defecto si no está."""
+    return int(config.get("rrf", {}).get("k", K_RRF_POR_DEFECTO))
+
+
+def pesos_rrf_de_config(config: dict) -> dict[tuple[str, str], float]:
+    """Pesos del RRF: los por defecto, con encima lo que diga [rrf.pesos.<source>] del toml.
+
+    Sin validación: un nombre mal escrito en el toml se ignora y ese ranking pesa 1.0.
+    """
+    pesos = dict(PESOS_RANKINGS)
+    for fuente, pesos_fuente in config.get("rrf", {}).get("pesos", {}).items():
+        for tipo_ranking, valor in pesos_fuente.items():
+            pesos[(fuente, tipo_ranking)] = float(valor)
+    return pesos
+
+
 def rrf(
     rankings: dict[tuple[str, str], list[str]],
     k: int = K_RRF_POR_DEFECTO,
+    pesos: dict[tuple[str, str], float] | None = None,
 ) -> list[tuple[str, float]]:
     """Fusiona rankings con RRF ponderado.
 
     `rankings` es {(source, tipo): [chunk_id, ...]}, p. ej.
         {("book", "bm25"): [...], ("book", "denso"): [...], ...}
+    `pesos` es {(source, tipo): peso}; si no se pasa, se usan PESOS_RANKINGS.
 
     Puntuación de un chunk:
         score_rrf(chunk) = Σ_r  peso(r) / (k + posición_r(chunk))
     """
+    pesos = PESOS_RANKINGS if pesos is None else pesos
     puntos_por_chunk: dict[str, float] = {}
 
     for (fuente, tipo_ranking), ranking in rankings.items():
         if not ranking:
             continue
 
-        peso_ranking = PESOS_RANKINGS.get((fuente, tipo_ranking), 1.0)
+        peso_ranking = pesos.get((fuente, tipo_ranking), 1.0)
         if peso_ranking == 0.0:
             continue
 
@@ -449,6 +470,9 @@ class BuscadorHibrido:
     def __init__(self, config: dict):
         self.config = config
         self.carpeta_embeddings = Path(config["salidas"]["embeddings"])
+        # [rrf] del toml: k y pesos por ranking (o los valores por defecto si no está).
+        self.k_rrf = k_rrf_de_config(config)
+        self.pesos_rrf = pesos_rrf_de_config(config)
         self._indices_bm25: dict[str, IndiceBM25] = {}
         self._indices_densos: dict[str, IndiceDenso] = {}
         self._chunks_por_fuente: dict[str, list[dict]] = {}
@@ -479,7 +503,7 @@ class BuscadorHibrido:
         modo: str = "hibrido",
         source: str = "ambos",
         titulo: str | None = None,
-        k_rrf: int = K_RRF_POR_DEFECTO,
+        k_rrf: int | None = None,
         rerank: bool = False,
         rerank_candidatos: int | None = None,
         rerank_modelo: str | None = None,
@@ -502,6 +526,8 @@ class BuscadorHibrido:
         `score_final` son None.
         """
         fuentes = self._resolver_fuentes(source)
+        # Si no se pasa k_rrf, manda [rrf] k del toml (o 60).
+        k_rrf = self.k_rrf if k_rrf is None else k_rrf
         parametros_rerank = ParametrosRerank.desde_config(
             self.config,
             modelo=rerank_modelo,
@@ -625,7 +651,7 @@ class BuscadorHibrido:
             for clave, ranking in rankings.items()
             if clave[0] in fuentes_incluidas and ranking
         }
-        return rrf(rankings_incluidos, k=k_rrf)[:limite]
+        return rrf(rankings_incluidos, k=k_rrf, pesos=self.pesos_rrf)[:limite]
 
     def _construir_bloques(
         self,
@@ -712,7 +738,7 @@ def buscar(
     modo: str = "hibrido",
     source: str = "ambos",
     titulo: str | None = None,
-    k_rrf: int = K_RRF_POR_DEFECTO,
+    k_rrf: int | None = None,
     rerank: bool = False,
     rerank_candidatos: int | None = None,
     rerank_modelo: str | None = None,
