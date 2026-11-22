@@ -44,7 +44,7 @@ import numpy as np
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from comun.archivos import cargar_toml  # noqa: E402
-from embeber_bm25 import chunks_por_source  # noqa: E402  (misma lectura de chunks que BM25)
+from embeber_bm25 import chunks_por_source, huella_chunks  # noqa: E402  (misma lectura y huella que BM25)
 
 
 @dataclass(frozen=True)
@@ -148,7 +148,7 @@ class IndexadorDenso:
             show_progress_bar=True,
         ).astype(np.float32, copy=False)
 
-        self._guardar_indice(fuente, matriz_densa, chunk_ids)
+        self._guardar_indice(fuente, matriz_densa, chunk_ids, huella_chunks(chunks_fuente))
         print(f"{fuente}: {matriz_densa.shape[0]} chunks x {matriz_densa.shape[1]} dim")
 
     def _avisar_si_hay_truncado(self, fuente: str, textos: list[str], modelo) -> None:
@@ -178,6 +178,7 @@ class IndexadorDenso:
         fuente: str,
         matriz_densa: np.ndarray,
         chunk_ids: list[str],
+        huella: str,
     ) -> None:
         """Escribe la matriz .npy y sus metadatos .json."""
         np.save(self.carpeta_salida / f"{fuente}_densos.npy", matriz_densa)
@@ -187,6 +188,7 @@ class IndexadorDenso:
             "modelo": self.parametros.nombre_modelo,
             "prefijo_consulta": self.parametros.prefijo_consulta,
             "prefijo_documento": self.parametros.prefijo_documento,
+            "huella_chunks": huella,
             "dimension": int(matriz_densa.shape[1]),
             "n_chunks": int(matriz_densa.shape[0]),
             "chunk_ids": chunk_ids,

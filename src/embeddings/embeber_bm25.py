@@ -27,6 +27,7 @@ USO (desde la raíz del proyecto)
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -187,6 +188,7 @@ def construir_indice(
     # La idf se guarda en el vocabulario solo para poder inspeccionarla a mano.
     metadatos = {
         "source": source,
+        "huella_chunks": huella_chunks(chunks_fuente),
         "n_chunks": total_chunks,
         "avgdl": avgdl,
         "k1": k1,
@@ -299,6 +301,23 @@ def guardar_indice(
 # =============================================================================
 # ORQUESTACIÓN
 # =============================================================================
+
+def huella_chunks(chunks_fuente: list[dict]) -> str:
+    """Hash SHA-256 de los ids y textos de los chunks, en orden.
+
+    Se guarda en cada índice al crearlo y buscar.py lo recalcula al cargarlo: si los
+    chunks cambiaron (se volvió a trocear) y el índice no se regeneró, no coinciden y
+    se avisa, en vez de devolver resultados desalineados sin ningún error.
+    El separador \\0 evita que dos chunks distintos den la misma huella al juntar textos.
+    """
+    resumen = hashlib.sha256()
+    for chunk in chunks_fuente:
+        resumen.update(chunk["chunk_id"].encode("utf-8"))
+        resumen.update(b"\0")
+        resumen.update(chunk["text"].encode("utf-8"))
+        resumen.update(b"\0")
+    return resumen.hexdigest()
+
 
 def chunks_por_source(config: dict, source: str) -> list[dict]:
     """Devuelve los chunks de TODOS los títulos de un source."""

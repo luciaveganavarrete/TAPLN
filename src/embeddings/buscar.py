@@ -55,6 +55,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from comun.archivos import cargar_toml  # noqa: E402
 from embeber_bm25 import (  # noqa: E402
     chunks_por_source,
+    huella_chunks,
     leer_vectores,
     leer_vocabulario,
     similitud,
@@ -164,6 +165,20 @@ def ranking_denso(
 def posicion_en_ranking(ranking: list[str], chunk_id: str) -> int | None:
     """Posición (desde 1) de un chunk en un ranking, o None si no aparece."""
     return ranking.index(chunk_id) + 1 if chunk_id in ranking else None
+
+
+def comprobar_huella(source: str, huella_indice: str | None, huella_actual: str) -> None:
+    """Para el programa si el índice no se generó con los chunks actuales."""
+    if huella_indice is None:
+        sys.exit(
+            f"{source}: el índice no tiene huella de chunks (es anterior a esta "
+            "comprobación): regéneralo con embeber_bm25.py y embeber_denso.py"
+        )
+    if huella_indice != huella_actual:
+        sys.exit(
+            f"{source}: los chunks han cambiado desde que se generó el índice: "
+            "regenera con embeber_bm25.py y embeber_denso.py"
+        )
 
 
 def titulo_de_chunk(chunk_id: str) -> str:
@@ -291,15 +306,22 @@ class IndiceBM25:
     registros_chunk: list[dict]
 
     @classmethod
-    def cargar(cls, carpeta_embeddings: Path, source: str) -> "IndiceBM25":
-        """Carga el vocabulario y los vectores BM25 de una fuente."""
+    def cargar(cls, carpeta_embeddings: Path, source: str, huella_actual: str) -> "IndiceBM25":
+        """Carga el vocabulario y los vectores BM25 de una fuente.
+
+        `huella_actual` es la de los chunks de ahora mismo; si no coincide con la del
+        índice, se aborta (ver comprobar_huella).
+        """
         archivo_vocabulario = carpeta_embeddings / f"{source}_vocabulario.json"
         archivo_vectores = carpeta_embeddings / f"{source}_vectores.jsonl"
 
         if not (archivo_vocabulario.exists() and archivo_vectores.exists()):
             sys.exit(f"{source}: faltan índices BM25: ejecuta antes embeber_bm25.py")
 
-        vocabulario = leer_vocabulario(archivo_vocabulario)["vocabulario"]
+        datos_vocabulario = leer_vocabulario(archivo_vocabulario)
+        comprobar_huella(source, datos_vocabulario.get("huella_chunks"), huella_actual)
+
+        vocabulario = datos_vocabulario["vocabulario"]
         return cls(
             source=source,
             posicion_termino={termino: indice for indice, termino in enumerate(vocabulario)},
@@ -337,8 +359,8 @@ class IndiceDenso:
     prefijo_consulta: str
 
     @classmethod
-    def cargar(cls, carpeta_embeddings: Path, source: str) -> "IndiceDenso":
-        """Carga la matriz densa y sus metadatos."""
+    def cargar(cls, carpeta_embeddings: Path, source: str, huella_actual: str) -> "IndiceDenso":
+        """Carga la matriz densa y sus metadatos (aborta si los chunks han cambiado)."""
         archivo_matriz = carpeta_embeddings / f"{source}_densos.npy"
         archivo_metadatos = carpeta_embeddings / f"{source}_densos.json"
 
@@ -351,6 +373,8 @@ class IndiceDenso:
         # el modelo y el prefijo con los que se generó la matriz, aunque el toml cambie.
         if "prefijo_consulta" not in metadatos:
             sys.exit(f"{source}: el índice denso es antiguo: regenéralo con embeber_denso.py")
+
+        comprobar_huella(source, metadatos.get("huella_chunks"), huella_actual)
 
         return cls(
             source=source,
@@ -429,6 +453,13 @@ class BuscadorHibrido:
         self.carpeta_embeddings = Path(config["salidas"]["embeddings"])
         self._indices_bm25: dict[str, IndiceBM25] = {}
         self._indices_densos: dict[str, IndiceDenso] = {}
+        self._huellas: dict[str, str] = {}
+
+    def _huella_actual(self, fuente: str) -> str:
+        """Huella de los chunks actuales de una fuente (calculada una vez por buscador)."""
+        if fuente not in self._huellas:
+            self._huellas[fuente] = huella_chunks(chunks_por_source(self.config, fuente))
+        return self._huellas[fuente]
 
     def buscar(
         self,
@@ -531,13 +562,17 @@ class BuscadorHibrido:
     def _indice_bm25(self, fuente: str) -> IndiceBM25:
         """Carga el índice BM25 de una fuente una sola vez por buscador."""
         if fuente not in self._indices_bm25:
-            self._indices_bm25[fuente] = IndiceBM25.cargar(self.carpeta_embeddings, fuente)
+            self._indices_bm25[fuente] = IndiceBM25.cargar(
+                self.carpeta_embeddings, fuente, self._huella_actual(fuente)
+            )
         return self._indices_bm25[fuente]
 
     def _indice_denso(self, fuente: str) -> IndiceDenso:
         """Carga el índice denso de una fuente una sola vez por buscador."""
         if fuente not in self._indices_densos:
-            self._indices_densos[fuente] = IndiceDenso.cargar(self.carpeta_embeddings, fuente)
+            self._indices_densos[fuente] = IndiceDenso.cargar(
+                self.carpeta_embeddings, fuente, self._huella_actual(fuente)
+            )
         return self._indices_densos[fuente]
 
     def _construir_rankings(
