@@ -1,0 +1,41 @@
+# Configuración de la generación con LLM (src/generacion/).
+# La clave de la API NO va aquí: va en el archivo .env (ver .env.example).
+
+[llm]
+# Backend que genera las respuestas: "gemini" (API) u "ollama" (modelo local).
+# Cambiar de uno a otro es cambiar esta línea; el resto del sistema no se entera.
+backend = "ollama"
+
+# 0 = lo más determinista posible (lo que queremos para poder comparar experimentos).
+temperatura = 0.0
+
+# Tope de tokens de la respuesta. Ojo: en algunos modelos de Gemini que "piensan", los
+# tokens de razonamiento cuentan aquí; si llegan respuestas vacías con motivo MAX_TOKENS,
+# sube este valor.
+max_tokens = 2048
+
+# Caché en disco de las respuestas (una por combinación modelo + parámetros + prompt).
+# Repetir la misma pregunta no gasta cuota. Borra la carpeta para forzar llamadas nuevas.
+# Está dentro de datos/, que no se sube a git.
+cache = "datos/llm_cache"
+
+# Ante un error temporal (429 = cuota, 5xx, timeouts) se reintenta esperando
+# espera_inicial * 2^intento segundos: 2, 4, 8, 16, 32...
+reintentos = 5
+espera_inicial = 2.0
+
+# Tope de peticiones por minuto contra el backend (las respuestas de la caché no
+# cuentan). 0 = sin tope. Mira el límite real de tu modelo en Google AI Studio.
+peticiones_por_minuto = 5
+
+[gemini]
+# Nombre EXACTO del modelo, tal como aparece en Google AI Studio ("Get code") o en la
+# lista de modelos. Hay que rellenarlo: el programa se detiene si está vacío.
+# Anótalo también en el Diario: los modelos cambian o se retiran y afecta a la
+# reproducibilidad.
+modelo = "gemini-3.8-flash"
+
+[ollama]
+# Modelo local (plan B). Ejemplo: tras `ollama pull qwen2.5:7b`.
+modelo = "hf.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M"
+url = "http://localhost:11434"
