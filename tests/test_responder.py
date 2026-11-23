@@ -46,8 +46,16 @@ class BuscadorFalso:
     def buscar(self, pregunta, **argumentos):
         self.llamadas.append((pregunta, argumentos))
         return {
-            "book": [chunk("hp1:book:ch04:c003", "book", "A chocolate cake.")],
-            "script": [chunk("hp1:script:sc057:c001", "script", "HAGRID: Happy Birthday.")],
+            "book": [
+                chunk("hp1:book:ch04:c003", "book", "Inside was a large, sticky chocolate cake.")
+            ],
+            "script": [
+                chunk(
+                    "hp1:script:sc057:c001",
+                    "script",
+                    "HAGRID: Happy Birthday, Harry. Harry looks at the owl.",
+                )
+            ],
             "global": [],
         }
 

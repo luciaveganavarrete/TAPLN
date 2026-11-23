@@ -26,6 +26,22 @@ AJUSTES TRAS LA PRIMERA PRUEBA CON QWEN2.5-7B (una sola pregunta: no es una medi
     - Se pide cubrir todos los elementos relevantes, no parar en el primero.
     - El formato en dos partes solo se usa si la pregunta compara libro y guion.
     Hay que medir si esto mejora algo con el dev set, y ajustarlo solo con el dev.
+
+SOBRE LA COMPROBACIÓN DE CITAS
+    validar_citas solo comprueba que el id citado estuviera en el contexto enviado: detecta
+    ids inventados, no citas reales que no respaldan la afirmación. Se probó pedir una frase
+    literal por cita y verificarla en el chunk (2026-11-23) y se descartó: daba un falso
+    negativo (rechazó una cita correcta por ser corta) y un falso positivo (aceptó una frase
+    verdadera e irrelevante). La calidad de las citas la medirá el juez de la evaluación.
+    También se probó la instrucción "una cita por afirmación, la del pasaje que la dice más
+    directamente" (2026-11-23, qwen2.5:14b): el modelo siguió poniendo tres citas a una
+    misma afirmación, así que se quitó en lugar de dejar una regla que no se cumple.
+    Después se probó una regla de CONTENIDO en lugar de cantidad: citar un pasaje solo si
+    contiene explícitamente el dato afirmado (nombre, número o evento). Con la misma
+    pregunta, el modelo devolvió las tres mismas citas, una de ellas sin el dato, así que
+    también se quitó. Con qwen2.5:14b, tres formas de pedirlo en el prompt no mejoraron las
+    citas de relleno; lo que queda por probar es reducir el ruido del contexto (reranker,
+    deduplicar, menos chunks) y medir la precisión de citas en el harness.
 """
 
 import re
