@@ -1,0 +1,108 @@
+"""Hace una pregunta al sistema RAG completo desde la línea de comandos.
+
+USO (desde la raíz del proyecto, con Ollama en marcha)
+    uv run python src/generacion/preguntar.py "What does Hagrid give Harry for his birthday?"
+    uv run python src/generacion/preguntar.py "..." --contextos     # enseña los chunks enviados
+    uv run python src/generacion/preguntar.py "..." --guardar datos/respuestas.jsonl
+
+Cada pregunta hace UNA llamada al modelo (salvo que la respuesta esté en la caché) y carga
+el modelo de embeddings para la consulta, así que los primeros segundos son de carga.
+El modelo se elige en src/config/generacion.toml.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent.parent
+sys.path.append(str(SRC))
+
+from comun.archivos import cargar_toml  # noqa: E402
+from generacion.responder import Respondedor  # noqa: E402
+
+CARACTERES_POR_CONTEXTO = 160  # solo para mostrar: el resto del chunk no se imprime
+
+# Si el prompt ocupa esta fracción del contexto o más, se avisa: al llegar al 100 %,
+# Ollama recorta el prompt en silencio y el modelo pierde parte de las fuentes.
+UMBRAL_USO_CONTEXTO = 0.8
+
+
+def linea_tokens(resultado: dict) -> str | None:
+    """Resumen del uso del contexto, con aviso si se acerca al límite. None si no hay datos
+    (p. ej. una respuesta guardada en la caché antes de registrar los tokens)."""
+    prompt, contexto = resultado["prompt_tokens"], resultado["num_ctx"]
+    if prompt is None or not contexto:
+        return None
+
+    uso = prompt / contexto
+    linea = (
+        f"Tokens: prompt {prompt} de {contexto} ({uso:.0%} del contexto), "
+        f"respuesta {resultado['completion_tokens']}"
+    )
+    if uso >= UMBRAL_USO_CONTEXTO:
+        linea += (
+            "\nAVISO: el prompt casi llena el contexto; Ollama podría haberlo recortado. "
+            "Sube num_ctx en generacion.toml o reduce [contexto] por_source."
+        )
+    return linea
+
+
+def imprimir(resultado: dict, mostrar_contextos: bool) -> None:
+    """Muestra la respuesta, sus citas y avisos."""
+    print(f"\nPregunta: {resultado['question']}")
+    print(f"[{resultado['model']}{' · caché' if resultado['from_cache'] else ''}]\n")
+
+    if resultado["empty"]:
+        print(f"El modelo no devolvió texto (motivo: {resultado['finish_reason']}).")
+        return
+
+    print(resultado["answer"])
+    print()
+    if resultado["finish_reason"] == "length":
+        print("Aviso: la respuesta se cortó por llegar a max_tokens.")
+    if resultado["abstained"]:
+        print("Aviso: el modelo dice que el contexto no contiene la respuesta.")
+    resumen_tokens = linea_tokens(resultado)
+    if resumen_tokens:
+        print(resumen_tokens)
+    print(f"Citas válidas: {', '.join(resultado['citations']) or '(ninguna)'}")
+    if resultado["invented_citations"]:
+        print(
+            "AVISO citas inventadas (no estaban en el contexto): "
+            f"{', '.join(resultado['invented_citations'])}"
+        )
+    elif not resultado["citations"] and not resultado["abstained"]:
+        print("Aviso: la respuesta no cita ningún chunk.")
+
+    if mostrar_contextos:
+        print("\nContexto enviado al modelo:")
+        for chunk in resultado["contexts"]:
+            inicio = " ".join(chunk["text"].split())[:CARACTERES_POR_CONTEXTO]
+            print(f"  [{chunk['chunk_id']}] {inicio}…")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Pregunta al RAG sobre Harry Potter.")
+    parser.add_argument("pregunta")
+    parser.add_argument("--config", default="src/config/generacion.toml")
+    parser.add_argument("--contextos", action="store_true", help="Muestra los chunks enviados")
+    parser.add_argument("--guardar", default=None, help="Añade el resultado a este JSONL")
+    args = parser.parse_args()
+
+    respondedor = Respondedor(cargar_toml(args.config))
+    resultado = respondedor.responder(args.pregunta)
+    imprimir(resultado, args.contextos)
+
+    if args.guardar:
+        destino = Path(args.guardar)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        with destino.open("a", encoding="utf-8") as archivo:
+            archivo.write(json.dumps(resultado, ensure_ascii=False) + "\n")
+        print(f"\nGuardado en {destino}")
+
+
+if __name__ == "__main__":
+    main()

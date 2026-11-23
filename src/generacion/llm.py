@@ -49,6 +49,13 @@ class RespuestaLLM:
     motivo_fin: str | None  # done_reason de Ollama: "stop" (terminó) o "length" (se cortó)
     vacia: bool  # True si el modelo no devolvió texto
     desde_cache: bool = False
+    # Tokens REALES según Ollama (prompt_eval_count y eval_count). Sirven para comprobar
+    # que el prompt cabe en num_ctx. Ojo: si el servidor reutiliza el prompt de una
+    # petición anterior, prompt_eval_count puede contar solo la parte nueva y quedarse
+    # corto. None en respuestas guardadas antes de añadir estos campos.
+    tokens_prompt: int | None = None
+    tokens_respuesta: int | None = None
+    num_ctx: int | None = None  # el num_ctx con el que se hizo la llamada
 
 
 @dataclass(frozen=True)
@@ -213,6 +220,9 @@ def _llamar_ollama(parametros: ParametrosLLM, sistema: str, usuario: str) -> Res
         parametros.modelo,
         datos.get("done_reason"),
         vacia=not texto,
+        tokens_prompt=datos.get("prompt_eval_count"),
+        tokens_respuesta=datos.get("eval_count"),
+        num_ctx=parametros.num_ctx,
     )
 
 
