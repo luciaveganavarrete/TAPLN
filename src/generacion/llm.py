@@ -1,46 +1,29 @@
-"""Cliente del LLM generador: un único punto de entrada, `generar()`, con dos backends.
+"""Cliente del LLM generador: un modelo local servido por Ollama.
 
-BACKENDS (se elige con [llm] backend en generacion.toml)
-    gemini : API REST de Google (Gemini). Necesita GEMINI_API_KEY en el .env.
-    ollama : modelo local servido por Ollama (plan B, sin red ni claves).
-El resto del sistema solo llama a generar(); no sabe qué modelo hay debajo.
-
-SOLO LIBRERÍA ESTÁNDAR (urllib): sin dependencias nuevas.
+Un único punto de entrada, `generar()`. Solo usa la librería estándar (urllib): sin
+dependencias nuevas, sin claves y sin que ningún texto salga de tu ordenador.
 
 LO QUE HACE ADEMÁS DE LLAMAR AL MODELO
-    - Caché en disco: la misma petición (backend, modelo, parámetros y prompt) no vuelve
-      a gastar cuota. Las respuestas bloqueadas o vacías NO se cachean.
-    - Reintentos con espera creciente ante errores temporales (429, 5xx, timeouts).
-    - Tope de peticiones por minuto, para no chocar con la cuota gratuita.
-    - Detecta respuestas bloqueadas (filtros de seguridad, RECITATION...) y las marca
-      con `bloqueada=True` en vez de devolver un texto vacío sin explicación.
+    - Caché en disco: la misma petición (modelo, parámetros y prompt) no se vuelve a
+      calcular. Las respuestas vacías NO se cachean.
+    - Reintentos con espera creciente ante errores temporales (5xx, red, timeout).
+    - Fija el tamaño de contexto (num_ctx). Si no, Ollama usa el suyo por defecto
+      (4096 en esta máquina) y, cuando el prompt no cabe, lo recorta EN SILENCIO.
 
-La clave viaja en una cabecera HTTP, nunca en la URL, y no se escribe en ningún log.
+REQUISITO: Ollama en marcha y el modelo descargado (`ollama list` debe mostrarlo con el
+mismo nombre que [ollama] modelo de generacion.toml).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sys
 import time
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
-
-from comun.entorno import cargar_env
-
-URL_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
-
-# Motivos de fin con los que Gemini corta una respuesta por política. RECITATION es el
-# que salta cuando el modelo repite texto con copyright: con Harry Potter es plausible.
-MOTIVOS_BLOQUEO = frozenset(
-    {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION"}
-)
-
-BACKENDS = ("gemini", "ollama")
 
 
 class ErrorLLM(Exception):
@@ -62,49 +45,46 @@ class RespuestaLLM:
     """Resultado de una generación."""
 
     texto: str
-    backend: str
     modelo: str
-    motivo_fin: str | None  # finishReason (Gemini) o done_reason (Ollama)
-    bloqueada: bool  # True si no hay texto utilizable (bloqueo, vacío...)
+    motivo_fin: str | None  # done_reason de Ollama: "stop" (terminó) o "length" (se cortó)
+    vacia: bool  # True si el modelo no devolvió texto
     desde_cache: bool = False
 
 
 @dataclass(frozen=True)
 class ParametrosLLM:
-    """Configuración resuelta de [llm] y de la sección del backend elegido."""
+    """Configuración resuelta de [llm] y [ollama] de generacion.toml."""
 
-    backend: str
     modelo: str
+    url: str
     temperatura: float
     max_tokens: int
+    num_ctx: int
+    timeout: int
     carpeta_cache: Path
     reintentos: int
     espera_inicial: float
-    peticiones_por_minuto: int
-    url_ollama: str
 
     @classmethod
     def desde_config(cls, config: dict) -> "ParametrosLLM":
-        """Lee generacion.toml y falla con un mensaje claro si falta algo esencial."""
+        """Lee generacion.toml y falla con un mensaje claro si falta el modelo."""
         seccion = config.get("llm", {})
-        backend = seccion.get("backend", "gemini")
-        if backend not in BACKENDS:
-            sys.exit(f"[llm] backend = {backend!r} no válido (opciones: {', '.join(BACKENDS)})")
+        ollama = config.get("ollama", {})
 
-        modelo = config.get(backend, {}).get("modelo", "")
+        modelo = ollama.get("modelo", "")
         if not modelo:
-            sys.exit(f"Falta [{backend}] modelo = ... en generacion.toml")
+            sys.exit("Falta [ollama] modelo = ... en generacion.toml")
 
         return cls(
-            backend=backend,
             modelo=modelo,
+            url=ollama.get("url", "http://localhost:11434"),
             temperatura=float(seccion.get("temperatura", 0.0)),
-            max_tokens=int(seccion.get("max_tokens", 2048)),
+            max_tokens=int(seccion.get("max_tokens", 1024)),
+            num_ctx=int(seccion.get("num_ctx", 8192)),
+            timeout=int(seccion.get("timeout", 300)),
             carpeta_cache=Path(seccion.get("cache", "datos/llm_cache")),
-            reintentos=int(seccion.get("reintentos", 5)),
+            reintentos=int(seccion.get("reintentos", 2)),
             espera_inicial=float(seccion.get("espera_inicial", 2.0)),
-            peticiones_por_minuto=int(seccion.get("peticiones_por_minuto", 0)),
-            url_ollama=config.get("ollama", {}).get("url", "http://localhost:11434"),
         )
 
 
@@ -116,10 +96,10 @@ def _clave_cache(parametros: ParametrosLLM, sistema: str, usuario: str) -> str:
     """Hash de todo lo que puede cambiar la respuesta."""
     entrada = json.dumps(
         {
-            "backend": parametros.backend,
             "modelo": parametros.modelo,
             "temperatura": parametros.temperatura,
             "max_tokens": parametros.max_tokens,
+            "num_ctx": parametros.num_ctx,
             "sistema": sistema,
             "usuario": usuario,
         },
@@ -158,15 +138,15 @@ def _guardar_cache(
 
 
 # =============================================================================
-# RED: PETICIÓN, REINTENTOS Y TOPE DE RITMO
+# RED: PETICIÓN Y REINTENTOS
 # =============================================================================
 
-def _post_json(url: str, cuerpo: dict, cabeceras: dict[str, str], timeout: int = 120) -> dict:
+def _post_json(url: str, cuerpo: dict, timeout: int) -> dict:
     """POST con JSON; devuelve la respuesta ya decodificada."""
     peticion = urllib.request.Request(
         url,
         data=json.dumps(cuerpo).encode("utf-8"),
-        headers={"Content-Type": "application/json", **cabeceras},
+        headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
@@ -176,7 +156,7 @@ def _post_json(url: str, cuerpo: dict, cabeceras: dict[str, str], timeout: int =
         raise _ErrorHTTP(error.code, error.read().decode("utf-8", "replace")[:500]) from None
     except urllib.error.URLError as error:
         if isinstance(error.reason, ConnectionRefusedError):
-            raise _ErrorHTTP(-1, "conexión rechazada: ¿está el servidor en marcha?") from None
+            raise _ErrorHTTP(-1, "conexión rechazada: ¿está Ollama en marcha?") from None
         raise _ErrorHTTP(0, str(error.reason)) from None
     except TimeoutError:
         raise _ErrorHTTP(0, "timeout") from None
@@ -188,15 +168,14 @@ def _con_reintentos(llamada, parametros: ParametrosLLM) -> dict:
         try:
             return llamada()
         except _ErrorHTTP as error:
-            temporal = error.status == 0 or error.status == 429 or error.status >= 500
+            temporal = error.status == 0 or error.status >= 500
             if not temporal or intento == parametros.reintentos:
-                raise ErrorLLM(f"{parametros.backend}: error {error}") from None
+                raise ErrorLLM(f"ollama: error {error}") from None
 
             espera = parametros.espera_inicial * 2**intento
-            # El cuerpo del error (recortado) suele decir la causa: "overloaded", cuota...
             detalle = " ".join(error.cuerpo.split())[:150]
             print(
-                f"  {parametros.backend}: error {error.status}, reintento en {espera:.0f}s "
+                f"  ollama: error {error.status}, reintento en {espera:.0f}s "
                 f"({intento + 1}/{parametros.reintentos}): {detalle}",
                 file=sys.stderr,
             )
@@ -205,63 +184,9 @@ def _con_reintentos(llamada, parametros: ParametrosLLM) -> dict:
     raise AssertionError("inalcanzable")  # el bucle siempre devuelve o lanza
 
 
-_instante_ultima_peticion = 0.0
-
-
-def _esperar_turno(peticiones_por_minuto: int) -> None:
-    """Deja pasar como mínimo 60/N segundos entre dos peticiones reales."""
-    global _instante_ultima_peticion
-    if peticiones_por_minuto > 0:
-        pendiente = _instante_ultima_peticion + 60 / peticiones_por_minuto - time.monotonic()
-        if pendiente > 0:
-            time.sleep(pendiente)
-    _instante_ultima_peticion = time.monotonic()
-
-
 # =============================================================================
-# BACKENDS
+# API PÚBLICA
 # =============================================================================
-
-def _llamar_gemini(parametros: ParametrosLLM, sistema: str, usuario: str) -> RespuestaLLM:
-    clave_api = os.environ.get("GEMINI_API_KEY")
-    if not clave_api:
-        sys.exit("Falta GEMINI_API_KEY: ponla en el archivo .env (ver .env.example)")
-
-    cuerpo = {
-        "systemInstruction": {"parts": [{"text": sistema}]},
-        "contents": [{"role": "user", "parts": [{"text": usuario}]}],
-        "generationConfig": {
-            "temperature": parametros.temperatura,
-            "maxOutputTokens": parametros.max_tokens,
-        },
-    }
-    datos = _con_reintentos(
-        lambda: _post_json(
-            URL_GEMINI.format(modelo=parametros.modelo),
-            cuerpo,
-            {"x-goog-api-key": clave_api},
-        ),
-        parametros,
-    )
-
-    candidatos = datos.get("candidates") or []
-    if not candidatos:
-        # Sin candidatos: la propia petición fue bloqueada (promptFeedback.blockReason).
-        motivo = datos.get("promptFeedback", {}).get("blockReason", "SIN_CANDIDATOS")
-        return RespuestaLLM("", "gemini", parametros.modelo, motivo, bloqueada=True)
-
-    candidato = candidatos[0]
-    partes = candidato.get("content", {}).get("parts", [])
-    texto = "".join(parte.get("text", "") for parte in partes).strip()
-    motivo = candidato.get("finishReason")
-    return RespuestaLLM(
-        texto,
-        "gemini",
-        parametros.modelo,
-        motivo,
-        bloqueada=(motivo in MOTIVOS_BLOQUEO) or not texto,
-    )
-
 
 def _llamar_ollama(parametros: ParametrosLLM, sistema: str, usuario: str) -> RespuestaLLM:
     cuerpo = {
@@ -274,37 +199,29 @@ def _llamar_ollama(parametros: ParametrosLLM, sistema: str, usuario: str) -> Res
         "options": {
             "temperature": parametros.temperatura,
             "num_predict": parametros.max_tokens,
+            "num_ctx": parametros.num_ctx,
         },
     }
     datos = _con_reintentos(
-        lambda: _post_json(f"{parametros.url_ollama}/api/chat", cuerpo, {}),
+        lambda: _post_json(f"{parametros.url}/api/chat", cuerpo, parametros.timeout),
         parametros,
     )
 
     texto = datos.get("message", {}).get("content", "").strip()
     return RespuestaLLM(
         texto,
-        "ollama",
         parametros.modelo,
         datos.get("done_reason"),
-        bloqueada=not texto,
+        vacia=not texto,
     )
 
 
-_LLAMADAS = {"gemini": _llamar_gemini, "ollama": _llamar_ollama}
-
-
-# =============================================================================
-# API PÚBLICA
-# =============================================================================
-
 def generar(sistema: str, usuario: str, config: dict) -> RespuestaLLM:
-    """Genera una respuesta con el backend de generacion.toml (o la devuelve de la caché).
+    """Genera una respuesta con Ollama (o la devuelve de la caché).
 
-    `config` es el diccionario de generacion.toml. Una respuesta bloqueada o vacía se
-    devuelve con `bloqueada=True` y NO se guarda en la caché (puede ser transitoria).
+    `config` es el diccionario de generacion.toml. Una respuesta vacía se devuelve con
+    `vacia=True` y NO se guarda en la caché.
     """
-    cargar_env()
     parametros = ParametrosLLM.desde_config(config)
 
     archivo_cache = parametros.carpeta_cache / f"{_clave_cache(parametros, sistema, usuario)}.json"
@@ -312,9 +229,7 @@ def generar(sistema: str, usuario: str, config: dict) -> RespuestaLLM:
     if respuesta_cacheada is not None:
         return respuesta_cacheada
 
-    _esperar_turno(parametros.peticiones_por_minuto)
-    respuesta = _LLAMADAS[parametros.backend](parametros, sistema, usuario)
-
-    if not respuesta.bloqueada:
+    respuesta = _llamar_ollama(parametros, sistema, usuario)
+    if not respuesta.vacia:
         _guardar_cache(archivo_cache, respuesta, sistema, usuario)
     return respuesta
