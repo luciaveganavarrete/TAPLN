@@ -11,8 +11,21 @@ DECISIONES (opción C2-b del plan: "responde solo con el contexto" + citas + abs
     - Cada fragmento lleva su chunk_id entre corchetes, y se le pide citar con él.
     - Si el contexto no contiene la respuesta, debe decir una frase fija
       (FRASE_ABSTENCION): así se detecta con una comparación de texto, sin otro LLM.
-    - Se pide NO usar conocimiento propio. Gemini y los modelos grandes ya conocen
-      Harry Potter y podrían acertar sin mirar los chunks; ver el experimento E1 (sin RAG).
+    - Se pide NO usar conocimiento propio. Los modelos grandes ya conocen Harry Potter
+      y podrían acertar sin mirar los chunks; ver el experimento E1 (sin RAG).
+
+AJUSTES TRAS LA PRIMERA PRUEBA CON QWEN2.5-7B (una sola pregunta: no es una medición)
+    El modelo respondió sin citar ningún chunk, dio solo uno de los dos regalos que había
+    en el contexto y usó el formato "In the book / In the script" sin que la pregunta
+    comparase nada. Por eso:
+    - La instrucción de citar se REPITE al final del mensaje del usuario (los modelos
+      pequeños atienden más a lo último que leen).
+    - Hay un ejemplo corto con ids INVENTADOS (ch99 / sc999), que no existen en el corpus:
+      si el modelo los copia, validar_citas los marca como inventados en lugar de darlos
+      por buenos.
+    - Se pide cubrir todos los elementos relevantes, no parar en el primero.
+    - El formato en dos partes solo se usa si la pregunta compara libro y guion.
+    Hay que medir si esto mejora algo con el dev set, y ajustarlo solo con el dev.
 """
 
 import re
@@ -27,14 +40,36 @@ BOOK (the novel) and SCRIPT (the film's shooting script).
 Rules:
 1. Use only information found in the passages. Do not use outside knowledge, even if \
 you know the answer.
-2. After each claim, cite the passage(s) that support it with their id in square \
-brackets, exactly as given, e.g. [hp1:book:ch04:c003].
-3. If the passages do not contain the answer, reply exactly: "{FRASE_ABSTENCION}" \
+2. After each claim, cite the passage that supports it with its id in square brackets, \
+exactly as given. Only cite ids that appear in the passages.
+3. Do not stop at the first answer: if several passages state an answer to the question, \
+include each of them. But include only what a passage explicitly presents as an answer; \
+leave out things that are merely mentioned, used or loosely related.
+4. If the passages do not contain the answer, reply exactly: "{FRASE_ABSTENCION}" \
 Do not guess.
-4. If the question compares the book and the film (or script), answer in two parts, \
-"In the book:" and "In the script:", and state the differences. If one of the sources \
-has no relevant passage, say so.
-5. Be concise: 1-4 sentences, unless a comparison needs more."""
+5. Only if the question explicitly compares the book and the film (or script), answer in \
+two parts, "In the book:" and "In the script:", and state the differences. Otherwise \
+answer directly.
+6. Be concise: 1-4 sentences, unless a comparison needs more.
+
+Example (invented, only to show the format):
+=== BOOK passages ===
+[hp1:book:ch99:c99]
+Anna gave Tom a red scarf.
+
+=== SCRIPT passages ===
+[hp1:script:sc999:c99]
+ANNA hands Tom a blue hat. ANNA: And this is for your trip.
+
+Question: What does Anna give Tom?
+Answer: Anna gives Tom a red scarf [hp1:book:ch99:c99] and a blue hat [hp1:script:sc999:c99]."""
+
+# Se repite al final del mensaje del usuario, justo antes de "Answer:".
+RECORDATORIO = (
+    "Remember: use only the passages above, include each item they explicitly present as "
+    "an answer (but not items that are only mentioned), and cite the id of the passage in "
+    "square brackets after each claim."
+)
 
 # Un chunk_id tiene la forma hp1:book:ch04:c003 o hp1:script:sc057:c001. La expresión
 # busca ids sin exigir corchetes, porque a veces el modelo escribe [id1, id2] en un
@@ -72,7 +107,10 @@ def construir_prompt(
     )
     return Prompt(
         sistema=PROMPT_SISTEMA,
-        usuario=f"Context:\n\n{contexto}\n\nQuestion: {pregunta.strip()}\n\nAnswer:",
+        usuario=(
+            f"Context:\n\n{contexto}\n\nQuestion: {pregunta.strip()}\n\n"
+            f"{RECORDATORIO}\n\nAnswer:"
+        ),
     )
 
 

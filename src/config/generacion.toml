@@ -32,14 +32,14 @@ espera_inicial = 2.0
 [ollama]
 # Nombre EXACTO del modelo, tal como sale en la columna NAME de `ollama list`.
 # Anótalo en el Diario: afecta a la reproducibilidad.
-modelo = "qwen2.5:7b"
+modelo = "qwen2.5:14b"
 url = "http://localhost:11434"
 
 [contexto]
 # Chunks que se mandan al LLM de CADA fuente (libro y guion), tomados de su propio
 # ranking híbrido. Con 3 son 6 fragmentos de ~300 tokens, unos 2.000 tokens por pregunta.
 # Subirlo da más información al modelo, pero también más ruido y más tokens (E8 del plan).
-por_source = 3
+por_source = 8
 
 # Reordenar con el cross-encoder antes de elegir. Desactivado: con la pregunta de prueba
 # no ayudó (ver mejora 11 de doc/a-futuro.md). Decidirlo con el dev set.
