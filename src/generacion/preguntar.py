@@ -2,7 +2,7 @@
 
 USO (desde la raíz del proyecto, con Ollama en marcha)
     uv run python src/generacion/preguntar.py "What does Hagrid give Harry for his birthday?"
-    uv run python src/generacion/preguntar.py "..." --contextos     # enseña los chunks enviados
+    uv run python src/generacion/preguntar.py "..." --contextos     # chunks enteros enviados
     uv run python src/generacion/preguntar.py "..." --guardar datos/respuestas.jsonl
 
 Cada pregunta hace UNA llamada al modelo (salvo que la respuesta esté en la caché) y carga
@@ -22,8 +22,6 @@ sys.path.append(str(SRC))
 
 from comun.archivos import cargar_toml  # noqa: E402
 from generacion.responder import Respondedor  # noqa: E402
-
-CARACTERES_POR_CONTEXTO = 160  # solo para mostrar: el resto del chunk no se imprime
 
 # Si el prompt ocupa esta fracción del contexto o más, se avisa: al llegar al 100 %,
 # Ollama recorta el prompt en silencio y el modelo pierde parte de las fuentes.
@@ -78,17 +76,28 @@ def imprimir(resultado: dict, mostrar_contextos: bool) -> None:
         print("Aviso: la respuesta no cita ningún chunk.")
 
     if mostrar_contextos:
-        print("\nContexto enviado al modelo:")
-        for chunk in resultado["contexts"]:
-            inicio = " ".join(chunk["text"].split())[:CARACTERES_POR_CONTEXTO]
-            print(f"  [{chunk['chunk_id']}] {inicio}…")
+        imprimir_contextos(resultado["contexts"])
+
+
+def imprimir_contextos(contextos: list[dict]) -> None:
+    """Enseña EXACTAMENTE lo que recibió el modelo: cada chunk entero, en el mismo orden
+    que en el prompt, con su posición en los dos rankings (None = no estaba en los
+    candidatos de ese buscador). Para ojear un ranking con trozos cortos, usa buscar.py."""
+    print("\nContexto enviado al modelo (chunks enteros, en el orden del prompt):")
+    for chunk in contextos:
+        palabras = len(chunk["text"].split())
+        print(
+            f"\n[{chunk['chunk_id']}] {palabras} palabras · "
+            f"bm25 #{chunk['rank_bm25'] or '-'} · denso #{chunk['rank_denso'] or '-'}"
+        )
+        print(chunk["text"].strip())
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pregunta al RAG sobre Harry Potter.")
     parser.add_argument("pregunta")
     parser.add_argument("--config", default="src/config/generacion.toml")
-    parser.add_argument("--contextos", action="store_true", help="Muestra los chunks enviados")
+    parser.add_argument("--contextos", action="store_true", help="Muestra los chunks enteros enviados al modelo")
     parser.add_argument("--guardar", default=None, help="Añade el resultado a este JSONL")
     args = parser.parse_args()
 
