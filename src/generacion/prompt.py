@@ -36,12 +36,13 @@ SOBRE LA COMPROBACIÓN DE CITAS
     También se probó la instrucción "una cita por afirmación, la del pasaje que la dice más
     directamente" (2026-11-23, qwen2.5:14b): el modelo siguió poniendo tres citas a una
     misma afirmación, así que se quitó en lugar de dejar una regla que no se cumple.
-    Después se probó una regla de CONTENIDO en lugar de cantidad: citar un pasaje solo si
-    contiene explícitamente el dato afirmado (nombre, número o evento). Con la misma
-    pregunta, el modelo devolvió las tres mismas citas, una de ellas sin el dato, así que
-    también se quitó. Con qwen2.5:14b, tres formas de pedirlo en el prompt no mejoraron las
-    citas de relleno; lo que queda por probar es reducir el ruido del contexto (reranker,
-    deduplicar, menos chunks) y medir la precisión de citas en el harness.
+    La regla 2 incluye además una regla de CONTENIDO (no de cantidad): citar un pasaje solo
+    si contiene explícitamente el dato afirmado (nombre, número o evento). Se mantiene por
+    decisión del equipo aunque en una prueba (2026-11-23, qwen2.5:14b, una sola pregunta) el
+    modelo devolvió las mismas tres citas, una de ellas sin el dato: hay que medir su efecto
+    con el dev set y quitarla si no aporta nada. Para reducir las citas de relleno queda por
+    probar el ruido del contexto (reranker, deduplicar, menos chunks) y medir la precisión
+    de citas en el harness.
 """
 
 import re
@@ -57,7 +58,9 @@ Rules:
 1. Use only information found in the passages. Do not use outside knowledge, even if \
 you know the answer.
 2. After each claim, cite the passage that supports it with its id in square brackets, \
-exactly as given. Only cite ids that appear in the passages.
+exactly as given. Cite a passage only if it explicitly contains the specific fact you \
+state (the name, number or event); do not cite passages that merely mention related \
+things. Only cite ids that appear in the passages.
 3. Do not stop at the first answer: if several passages state an answer to the question, \
 include each of them. But include only what a passage explicitly presents as an answer; \
 leave out things that are merely mentioned, used or loosely related.

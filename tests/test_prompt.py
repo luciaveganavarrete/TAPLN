@@ -50,6 +50,10 @@ class TestPrompt(unittest.TestCase):
         self.assertIn(FRASE_ABSTENCION, sistema)
         self.assertIn("square brackets", sistema)
 
+    def test_el_sistema_pide_citar_solo_pasajes_que_contengan_el_dato(self):
+        sistema = construir_prompt("q", [], []).sistema
+        self.assertIn("explicitly contains the specific fact", sistema)
+
     def test_el_recordatorio_de_citar_va_despues_de_la_pregunta(self):
         usuario = construir_prompt("What?", [CHUNK_LIBRO], [CHUNK_GUION]).usuario
         self.assertLess(usuario.index("Question: What?"), usuario.index("Remember:"))
