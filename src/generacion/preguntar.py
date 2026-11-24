@@ -4,6 +4,12 @@ USO (desde la raíz del proyecto, con Ollama en marcha)
     uv run python src/generacion/preguntar.py "What does Hagrid give Harry for his birthday?"
     uv run python src/generacion/preguntar.py "..." --contextos     # chunks enteros enviados
     uv run python src/generacion/preguntar.py "..." --guardar datos/respuestas.jsonl
+    uv run python src/generacion/preguntar.py                        # modo interactivo
+
+Sin pregunta entra en modo interactivo: escribes una pregunta tras otra y se responde cada
+una, hasta que escribes "salir" (o pulsas Ctrl+D). El modelo de embeddings y los índices se
+cargan una sola vez, así que las preguntas siguientes son más rápidas. --contextos y
+--guardar valen también en ese modo.
 
 Cada pregunta hace UNA llamada al modelo (salvo que la respuesta esté en la caché) y carga
 el modelo de embeddings para la consulta, así que los primeros segundos son de carga.
@@ -21,7 +27,11 @@ SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
 
 from comun.archivos import cargar_toml  # noqa: E402
+from generacion.llm import ErrorLLM  # noqa: E402
 from generacion.responder import Respondedor  # noqa: E402
+
+# Lo que se escribe en el modo interactivo para terminar.
+PALABRAS_SALIDA = {"salir", "exit", "quit"}
 
 # Si el prompt ocupa esta fracción del contexto o más, se avisa: al llegar al 100 %,
 # Ollama recorta el prompt en silencio y el modelo pierde parte de las fuentes.
@@ -93,16 +103,9 @@ def imprimir_contextos(contextos: list[dict]) -> None:
         print(chunk["text"].strip())
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Pregunta al RAG sobre Harry Potter.")
-    parser.add_argument("pregunta")
-    parser.add_argument("--config", default="src/config/generacion.toml")
-    parser.add_argument("--contextos", action="store_true", help="Muestra los chunks enteros enviados al modelo")
-    parser.add_argument("--guardar", default=None, help="Añade el resultado a este JSONL")
-    args = parser.parse_args()
-
-    respondedor = Respondedor(cargar_toml(args.config))
-    resultado = respondedor.responder(args.pregunta)
+def responder_e_imprimir(respondedor: Respondedor, pregunta: str, args: argparse.Namespace) -> None:
+    """Responde una pregunta, la muestra y, si se pidió, la añade al JSONL."""
+    resultado = respondedor.responder(pregunta)
     imprimir(resultado, args.contextos)
 
     if args.guardar:
@@ -111,6 +114,48 @@ def main() -> None:
         with destino.open("a", encoding="utf-8") as archivo:
             archivo.write(json.dumps(resultado, ensure_ascii=False) + "\n")
         print(f"\nGuardado en {destino}")
+
+
+def bucle_interactivo(respondedor: Respondedor, args: argparse.Namespace) -> None:
+    """Lee preguntas una tras otra hasta que se escribe "salir" o se cierra la entrada.
+    Si el modelo falla en una pregunta (p. ej. Ollama apagado), lo cuenta y sigue."""
+    print('Escribe una pregunta ("salir" o Ctrl+D para terminar).')
+    while True:
+        try:
+            pregunta = input("\n> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+
+        if pregunta.lower() in PALABRAS_SALIDA:
+            break
+        if not pregunta:
+            continue
+
+        try:
+            responder_e_imprimir(respondedor, pregunta, args)
+        except ErrorLLM as error:
+            print(f"Error: {error}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Pregunta al RAG sobre Harry Potter.")
+    parser.add_argument(
+        "pregunta",
+        nargs="?",
+        default=None,
+        help="La pregunta. Si se omite, se entra en modo interactivo",
+    )
+    parser.add_argument("--config", default="src/config/generacion.toml")
+    parser.add_argument("--contextos", action="store_true", help="Muestra los chunks enteros enviados al modelo")
+    parser.add_argument("--guardar", default=None, help="Añade el resultado a este JSONL")
+    args = parser.parse_args()
+
+    respondedor = Respondedor(cargar_toml(args.config))
+    if args.pregunta:
+        responder_e_imprimir(respondedor, args.pregunta, args)
+    else:
+        bucle_interactivo(respondedor, args)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 """Cliente del LLM generador: un modelo local servido por Ollama.
 
-Un único punto de entrada, `generar()`. Solo usa la librería estándar (urllib): sin
-dependencias nuevas, sin claves y sin que ningún texto salga de tu ordenador.
+Un único punto de entrada, `generar()`. Solo usa la librería estándar (urllib)
 
 LO QUE HACE ADEMÁS DE LLAMAR AL MODELO
     - Caché en disco: la misma petición (modelo, parámetros y prompt) no se vuelve a

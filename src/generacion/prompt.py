@@ -3,46 +3,6 @@
 QUÉ HACE
     Convierte la pregunta y los chunks recuperados en el mensaje que se manda al LLM,
     y después comprueba qué chunks cita la respuesta.
-
-DECISIONES (opción C2-b del plan: "responde solo con el contexto" + citas + abstención)
-    - Instrucciones en inglés: el corpus y las preguntas están en inglés.
-    - Los chunks van en dos bloques, BOOK y SCRIPT. Así el modelo sabe de qué fuente es
-      cada fragmento y puede responder a las preguntas comparativas libro/guion.
-    - Cada fragmento lleva su chunk_id entre corchetes, y se le pide citar con él.
-    - Si el contexto no contiene la respuesta, debe decir una frase fija
-      (FRASE_ABSTENCION): así se detecta con una comparación de texto, sin otro LLM.
-    - Se pide NO usar conocimiento propio. Los modelos grandes ya conocen Harry Potter
-      y podrían acertar sin mirar los chunks; ver el experimento E1 (sin RAG).
-
-AJUSTES TRAS LA PRIMERA PRUEBA CON QWEN2.5-7B (una sola pregunta: no es una medición)
-    El modelo respondió sin citar ningún chunk, dio solo uno de los dos regalos que había
-    en el contexto y usó el formato "In the book / In the script" sin que la pregunta
-    comparase nada. Por eso:
-    - La instrucción de citar se REPITE al final del mensaje del usuario (los modelos
-      pequeños atienden más a lo último que leen).
-    - Hay un ejemplo corto con ids INVENTADOS (ch99 / sc999), que no existen en el corpus:
-      si el modelo los copia, validar_citas los marca como inventados en lugar de darlos
-      por buenos.
-    - Se pide cubrir todos los elementos relevantes, no parar en el primero.
-    - El formato en dos partes solo se usa si la pregunta compara libro y guion.
-    Hay que medir si esto mejora algo con el dev set, y ajustarlo solo con el dev.
-
-SOBRE LA COMPROBACIÓN DE CITAS
-    validar_citas solo comprueba que el id citado estuviera en el contexto enviado: detecta
-    ids inventados, no citas reales que no respaldan la afirmación. Se probó pedir una frase
-    literal por cita y verificarla en el chunk (2026-11-23) y se descartó: daba un falso
-    negativo (rechazó una cita correcta por ser corta) y un falso positivo (aceptó una frase
-    verdadera e irrelevante). La calidad de las citas la medirá el juez de la evaluación.
-    También se probó la instrucción "una cita por afirmación, la del pasaje que la dice más
-    directamente" (2026-11-23, qwen2.5:14b): el modelo siguió poniendo tres citas a una
-    misma afirmación, así que se quitó en lugar de dejar una regla que no se cumple.
-    La regla 2 incluye además una regla de CONTENIDO (no de cantidad): citar un pasaje solo
-    si contiene explícitamente el dato afirmado (nombre, número o evento). Se mantiene por
-    decisión del equipo aunque en una prueba (2026-11-23, qwen2.5:14b, una sola pregunta) el
-    modelo devolvió las mismas tres citas, una de ellas sin el dato: hay que medir su efecto
-    con el dev set y quitarla si no aporta nada. Para reducir las citas de relleno queda por
-    probar el ruido del contexto (reranker, deduplicar, menos chunks) y medir la precisión
-    de citas en el harness.
 """
 
 import re
