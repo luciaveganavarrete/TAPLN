@@ -258,3 +258,22 @@ powershell -ExecutionPolicy Bypass -File .\preprocesado.ps1
 ```
 
 y te ejecuta todo el preprocesado de golpe.
+
+
+### Paso 6. Generación con LLM y reformulación opcional de la pregunta
+
+```bash
+uv run python src/generacion/preguntar.py "What is the name of Harry's pet owl?"
+```
+
+Busca los chunks (paso 5), monta el prompt y responde con Ollama (modelo en `src/config/generacion.toml`).
+
+Hay una capa **opcional**, apagada por defecto, que usa un LLM para reescribir la pregunta antes de buscar
+(experimento E16). El sistema sin ella es el baseline y no ha cambiado:
+
+```bash
+uv run python src/generacion/preguntar.py "..." --comparar    # baseline y reformulación, una tras otra
+uv run python src/evaluacion/comparar_reformulacion.py --testset RUTA --salida resultados/e16_a
+```
+
+Cómo funciona, qué experimentos hacer y cómo leer los resultados: `doc/reformulacion.md`.
