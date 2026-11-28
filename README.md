@@ -16,8 +16,9 @@ src/
     libro.py              # segmentación del libro en capítulos y párrafos
     guion.py              # segmentación del guion en escenas
     utilidades.py         # ids estables y reconstrucción de líneas del PDF
-  comun/                  # paquete compartido por ingesta y chunking
+  comun/                  # paquete compartido por ingesta, chunking y embeddings
     archivos.py           # cargar_toml, ruta, fuentes_por_titulo, leer_jsonl, escribir_jsonl
+    chunks.py             # chunks_por_source (lee los chunks de un source), huella_chunks
   chunking/
     trocear.py            # unidades -> chunks (lee/escribe archivos)
     segmentar.py          # lógica del chunking, sin E/S

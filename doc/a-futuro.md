@@ -65,6 +65,29 @@ Estados: `[ ]` pendiente · `[x]` hecha · `[-]` descartada (decid por qué).
 - **Qué:** si se vuelve a trocear y no se regeneran los índices, `buscar.py` puede dar un `KeyError` o texto desalineado sin avisar.
 - **Cómo:** guardar en los metadatos de cada índice un hash del `chunks.jsonl` (o `n_chunks` + lista de ids) y comprobarlo al cargar; si no coincide, `sys.exit` con "regenera los índices".
 
+### [ ] 17. Preguntas de orden temporal ("first appears", "last time")
+- **Qué:** con "How does Hagrid first appear in the book and in the film script?" (qwen2.5:14b, `por_source = 8`) el sistema responde con `ch05:c008` y `sc044:c001`, que no son su primera aparición (la primera del libro está en el capítulo 1 y la del guion en las primeras escenas). La búsqueda ordena por parecido, no por orden en la historia, y "first" no ayuda a BM25 ni al denso. El modelo hace lo que se le pide (responder con lo recibido), pero con el contexto equivocado.
+- **Cómo:** (a) descomponer la pregunta y buscar con un filtro por capítulo/escena en orden ascendente, usando los metadatos ya guardados; (b) un clasificador de tipo de pregunta que active ese modo; (c) declararlo fuera de alcance de la fase 1 y documentarlo como limitación.
+- **Cómo medir:** añadirlas al test set como un tipo propio ("temporal") y medir Recall@k aparte; probablemente muy bajo con la búsqueda actual.
+- **Comprobado:** los chunks de la primera aparición existen (`hp1:book:ch01:c021` y `hp1:script:sc001:c002`) y la búsqueda los pone en el puesto 1 cuando la consulta describe el pasaje ("Hagrid arrives on a flying motorcycle with baby Harry"). El fallo es de la pregunta, que no tiene contenido que buscar. Ojo: la primera MENCIÓN no es la primera APARICIÓN: los chunks `ch01:c018`-`c020` y `sc001:c001` hablan de que Hagrid va a llegar; la aparición es el chunk siguiente. Una solución de "primeros N chunks que mencionan al personaje, en orden" debería devolver N suficiente (por ejemplo 6) para incluir la llegada.
+- **Efecto lateral observado:** el guion conserva erratas de la extracción ("eally goodbye", "Hagrid hods") que afectan a BM25. No se corrigen: el profesor indicó ignorar las correcciones del texto (ver el Diario, 2026-11-01), así que queda como limitación conocida.
+
+### [ ] 16. Chunks largos que diluyen la frase que responde ("small-to-big")
+- **Qué:** con la pregunta "What is the name of Harry's pet owl?", el chunk con la respuesta (`hp1:book:ch06:c001`, "He had decided to call her Hedwig") queda en el puesto 7 del libro (bm25 #5, denso #18) y con `por_source = 3` no llega al modelo, que se abstiene correctamente. En el top 3 suben chunks sobre "name" (el nombre de Voldemort) y sobre otros búhos. La frase decisiva es una parte pequeña de un chunk de ~200 palabras, y eso diluye su embedding.
+- **Cómo:** indexar unidades pequeñas (una frase o un párrafo) para buscar con más precisión y enviar al LLM la ventana de alrededor (frase ±n, o el chunk padre). Es la opción A3-c/d del plan, y cambia el chunking, los ids y la forma de construir el contexto.
+- **Alternativas más baratas a medir antes:** subir `por_source` (hacía falta 7), reranker (mejora 11), ampliar la consulta (mejora 12).
+- **Cómo medir:** Recall@k y MRR en el dev set con distintos tamaños de chunk (E2/E3). Preguntas de nombre propio y de "qué es X" son las que más sufren.
+
+### [ ] 15. Duplicados por solape entre los chunks recuperados
+- **Qué:** el solape del chunking (~50 tokens) hace que chunks vecinos compartan texto. En la pregunta de prueba "Hagrid gives Harry an owl Hedwig for his birthday" (`--source book --top 30`) aparecen casi duplicados: `ch14:c009` y `ch14:c010`, `ch08:c007` y `ch08:c008`, `ch05:c036` y `ch05:c037`. Con `por_source = 3`, dos de los tres huecos pueden acabar siendo el mismo pasaje.
+- **Cómo:** (a) tras ordenar, descartar o fusionar un chunk cuyo texto se solape mucho con uno mejor posicionado (mismo capítulo y `chunk_id` consecutivo); (b) MMR (diversidad en el top-k); (c) pedir más candidatos y deduplicar antes de cortar a `por_source`.
+- **Cómo medir:** Recall@k en el dev set con y sin deduplicar, y cuántos huecos del top-3 se repiten de media.
+- **Caso de prueba relacionado:** la pregunta "What does Hagrid give Harry for his birthday?" tiene dos respuestas correctas (la tarta y el búho). La recuperación SÍ encuentra el pasaje del búho del libro: es `hp1:book:ch05:c029` (puesto 1 en BM25 y en denso), un chunk largo que empieza con pociones y sigue con "I'll get yer an owl" en Eeylops. Parecía irrelevante porque `--contextos` y `buscar.py` solo enseñaban el principio o una ventana corta. El fallo está en la generación: el 7B contestó solo con la tarta. Guardarla para el test set (varias respuestas correctas).
+
+### [ ] 14. Registrar `embeddings` y `generacion` en `pyproject.toml`
+- **Qué:** `[tool.uv.build-backend] module-name` solo lista `comun`, `ingesta` y `chunking`. `embeddings` (sin `__init__.py`) y `generacion` no están, así que se ejecutan por ruta y los tests de `generacion` añaden `src/` al `sys.path` a mano.
+- **Cómo:** darles `__init__.py` y añadirlos a `module-name`; luego `uv sync`. Necesario si algún día se instala el paquete o se quita el `sys.path.append` de cada script.
+
 ### [x] 13. Mover las utilidades compartidas a `src/comun/`
 - **Hecho:** nuevo `src/comun/chunks.py` con `chunks_por_source` y `huella_chunks`; los tres archivos de `embeddings/` importan de ahí. Se eliminó de `embeber_bm25.py` su `leer_jsonl` duplicado (y los alias `leer_chunks`/`leer_vectores`): ya existía el mismo en `comun/archivos.py`. Se eligió `comun/` y no `embeddings/` porque los chunks los escribe el chunking y los leerán también la generación y la evaluación. Queda pendiente lo del `sys.path.append`.
 - **Texto original de la idea:**
