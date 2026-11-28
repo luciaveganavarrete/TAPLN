@@ -16,8 +16,9 @@ src/
     libro.py              # segmentación del libro en capítulos y párrafos
     guion.py              # segmentación del guion en escenas
     utilidades.py         # ids estables y reconstrucción de líneas del PDF
-  comun/                  # paquete compartido por ingesta y chunking
+  comun/                  # paquete compartido por ingesta, chunking y embeddings
     archivos.py           # cargar_toml, ruta, fuentes_por_titulo, leer_jsonl, escribir_jsonl
+    chunks.py             # chunks_por_source (lee los chunks de un source), huella_chunks
   chunking/
     trocear.py            # unidades -> chunks (lee/escribe archivos)
     segmentar.py          # lógica del chunking, sin E/S
@@ -41,6 +42,23 @@ datos/
 
 Siempre desde la **raíz del proyecto** (las rutas del `.toml` son relativas) y con `python -m`.
 `pyproject.toml` declara `comun`, `ingesta` y `chunking` como módulos de `src/`, así que `uv run` los deja importables (`uv sync` los instala en modo editable).
+
+### Todo seguido (hasta los embeddings)
+
+Desde la raíz del proyecto:
+
+```bash
+python3 ejecutar_hasta_embeddings.py
+```
+
+En Windows, si no existe `python3`, usa `python` o `py`. Ejecuta los pasos 1-4 seguidos y
+se detiene en el primer error. Si los PDFs no han cambiado:
+
+```bash
+python3 ejecutar_hasta_embeddings.py --sin-extraer
+```
+
+Para un solo título: `python3 ejecutar_hasta_embeddings.py --sin-extraer --titulo hp1`.
 
 ### Paso 1. Extraer el texto crudo de los PDFs
 
@@ -96,9 +114,11 @@ Cómo se trocea (parámetros en `chunking.toml`; tamaños en tokens estimados, p
   configuración; los `unit_ids` (`hp1:book:ch03:p012`, `hp1:script:sc045`) no, así que la
   evidencia del test set debe apuntar a unidades, no a chunks.
 - `meta` lleva `n_tokens`, `overlap_tokens`, `part`/`n_parts` (posición dentro del capítulo o
-  escena) y `context` (`Chapter 5: Diagon Alley` o la cabecera de la escena) por si se decide
-  anteponerlo al embeber (B5). En el guion, `characters`, `location`, `time` y `pages` son los
-  de **toda la escena**, no solo del trozo.
+  escena) y `context` (`Chapter 5: Diagon Alley` o la cabecera de la escena). En el libro, ese
+  contexto se antepone al `text` como cabecera (`[HP1 - BOOK - Chapter 5: Diagon Alley]`) para
+  que BM25, el denso y el reranker lo vean (B5-b). En el guion no se duplica: cada trozo ya
+  empieza por su cabecera de escena. `characters`, `location`, `time` y `pages` son los de
+  **toda la escena**, no solo del trozo.
 
 Tests: `uv run python -m unittest discover -s tests -v` (los de corpus real se saltan si no hay `datos/`).
 
@@ -228,3 +248,13 @@ python src/embeddings/buscar.py "the gamekeeper's gift" --rerank --rerank-peso 0
 # prueba rápida del reranking (descarga el modelo la primera vez)
 python src/embeddings/probar_rerank.py
 ```
+
+
+
+Se puede hacer
+
+```bash
+powershell -ExecutionPolicy Bypass -File .\preprocesado.ps1
+```
+
+y te ejecuta todo el preprocesado de golpe.

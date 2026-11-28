@@ -35,9 +35,10 @@ from bisect import bisect_left
 from collections import Counter
 from pathlib import Path
 
-sys.path.append(str(Path(__file__).resolve().parent.parent / "ingesta"))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from comun import cargar_toml, ruta  # noqa: E402
+from comun.archivos import cargar_toml  # noqa: E402
+from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
 
 
 # =============================================================================
@@ -93,9 +94,12 @@ STOPWORDS: dict[str, frozenset[str]] = {
     "book": STOPWORDS_INGLES,
     "script": STOPWORDS_INGLES | frozenset({
         "int", "ext", "ie", "ei",
-        "cut", "fade", "dissolve", "smash", "match", "continued", "contd",
+        "cut", "fade", "dissolve", "smash", "continued", "contd",
         "o", "v",
     }),
+    # "match" NO está: aunque exista la transición "MATCH CUT", en hp1 solo aparece como
+    # palabra real ("Quidditch match", "rugby match", "A match STRIKES") y quitarla hacía
+    # imposible buscar el partido de Quidditch en el guion.
 }
 
 
@@ -184,6 +188,7 @@ def construir_indice(
     # La idf se guarda en el vocabulario solo para poder inspeccionarla a mano.
     metadatos = {
         "source": source,
+        "huella_chunks": huella_chunks(chunks_fuente),
         "n_chunks": total_chunks,
         "avgdl": avgdl,
         "k1": k1,
@@ -256,16 +261,6 @@ def similitud(
 # LECTURA Y ESCRITURA
 # =============================================================================
 
-def leer_jsonl(ruta_archivo: Path) -> list[dict]:
-    """Lee un JSONL completo en memoria."""
-    with ruta_archivo.open(encoding="utf-8") as archivo:
-        return [json.loads(linea) for linea in archivo]
-
-
-# Alias para no romper los imports de buscar.py.
-leer_chunks = leer_vectores = leer_jsonl
-
-
 def leer_vocabulario(ruta_json: Path) -> dict:
     """Lee el JSON de vocabulario y metadatos de BM25."""
     return json.loads(ruta_json.read_text(encoding="utf-8"))
@@ -296,21 +291,6 @@ def guardar_indice(
 # =============================================================================
 # ORQUESTACIÓN
 # =============================================================================
-
-def chunks_por_source(config: dict, source: str) -> list[dict]:
-    """Devuelve los chunks de TODOS los títulos de un source."""
-    chunks_fuente: list[dict] = []
-
-    for titulo in config["titulos"]:
-        ruta_chunks = ruta(config, "chunks", titulo)
-        if not ruta_chunks.exists():
-            sys.exit(f"{titulo}: no hay chunks: ejecuta antes src/chunking/trocear.py")
-        chunks_fuente.extend(
-            chunk for chunk in leer_jsonl(ruta_chunks) if chunk["source"] == source
-        )
-
-    return chunks_fuente
-
 
 def embeber_bm25(config: dict, source: str | None = None) -> None:
     """Construye y guarda los índices BM25 de las fuentes solicitadas."""

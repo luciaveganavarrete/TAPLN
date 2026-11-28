@@ -20,7 +20,9 @@ k1 = 1.5
 b  = 0.75
 # Términos que aparecen en menos chunks que esto se ignoran al construir el vocabulario (ruido de OCR, erratas que aparecen una sola vez...)
 # En este caso como es 1 no se ignora nada pero xq hay nombres rarisimos en harry potter, se puede ajustar luego si queremos
-min_df = 1
+# OJO: de momento embeber_bm25.py NO lee este valor (no está implementado), por eso está comentado.
+# Con min_df = 2 un nombre que aparezca en un solo chunk dejaría de ser buscable.
+# min_df = 1
 
 [denso]
 # Modelo para los embeddings densos, admite hasta 512 tokens y nuestros chunks nunca llegan asiq no los corta (bien! :))
@@ -29,7 +31,24 @@ modelo = "BAAI/bge-base-en-v1.5"
 batch_size = 32
 # Prefijo que se añade SOLO a las consultas (los chunks se indexan sin prefijo). <- IMPORTANTE CAMBIAR SI SE CAMBIA EL MODELO
 # bge-*-en-v1.5 recomienda este prefijo. Para bge-m3, ponlo a "".
-# prefijo_consulta = "Represent this sentence for searching relevant passages: "
+prefijo_consulta = "Represent this sentence for searching relevant passages: "
+
+[rrf]
+# Reciprocal Rank Fusion: cada ranking aporta  peso / (k + posición)  a cada chunk.
+# k suaviza la ventaja del primer puesto sobre el segundo (60 es el valor estándar).
+k = 60
+
+# Peso de cada uno de los 4 rankings que se fusionan (source.tipo de buscador).
+# Todos a 1.0 = los cuatro valen lo mismo. 0 = ese ranking no cuenta; 2.0 = vale el doble.
+# Si falta una entrada o toda la sección, se usa 1.0. OJO: no se valida, así que un nombre
+# mal escrito (p. ej. "densso") se ignora en silencio.
+[rrf.pesos.book]
+bm25  = 1.0
+denso = 1.0
+
+[rrf.pesos.script]
+bm25  = 1.0
+denso = 1.0
 
 [rerank]
 # Cross-encoder que inclina el top-N ya fusionado con RRF. Es opcional: solo se usa

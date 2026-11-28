@@ -1,0 +1,49 @@
+# Configuración de la generación con LLM (src/generacion/).
+# El LLM es un modelo local servido por Ollama: no hacen falta claves ni red.
+
+[llm]
+# 0 = lo más determinista posible (lo que queremos para poder comparar experimentos).
+temperatura = 0.0
+
+# Tope de tokens de la respuesta.
+max_tokens = 1024
+
+# Tamaño de contexto (prompt + respuesta) que se le pide a Ollama. Si no se fija, Ollama
+# usa el suyo por defecto (4096 en esta máquina) y recorta el prompt en silencio cuando no
+# cabe. Con 3 + 3 chunks el prompt ronda los 2.500-3.500 tokens: 8192 deja holgura.
+# Subirlo gasta más memoria.
+num_ctx = 8192
+
+# Segundos máximos de espera por respuesta. La primera llamada incluye cargar el modelo
+# en memoria, que puede tardar.
+timeout = 300
+
+# Caché en disco de las respuestas (una por combinación modelo + parámetros + prompt).
+# Repetir la misma pregunta no vuelve a llamar al modelo. Borra la carpeta para forzar
+# llamadas nuevas. Está dentro de datos/, que no se sube a git.
+cache = "datos/llm_cache"
+
+# Ante un error temporal (5xx, red, timeout) se reintenta esperando
+# espera_inicial * 2^intento segundos. Una conexión rechazada NO se reintenta (Ollama
+# apagado).
+reintentos = 2
+espera_inicial = 2.0
+
+[ollama]
+# Nombre EXACTO del modelo, tal como sale en la columna NAME de `ollama list`.
+# Anótalo en el Diario: afecta a la reproducibilidad.
+modelo = "qwen2.5:14b"
+url = "http://localhost:11434"
+
+[contexto]
+# Chunks que se mandan al LLM de CADA fuente (libro y guion), tomados de su propio
+# ranking híbrido. Con 3 son 6 fragmentos de ~300 tokens, unos 2.000 tokens por pregunta.
+# Subirlo da más información al modelo, pero también más ruido y más tokens (E8 del plan).
+por_source = 8
+
+# Reordenar con el cross-encoder antes de elegir. Desactivado: con la pregunta de prueba
+# no ayudó (ver mejora 11 de doc/a-futuro.md). Decidirlo con el dev set.
+rerank = false
+
+# Configuración de la recuperación (índices, k del RRF...).
+config_embeddings = "src/config/embeddings.toml"

@@ -5,7 +5,8 @@ Para cada título de la configuración, lee datos/procesado/<titulo>_book.jsonl 
   - <titulo>_chunks.jsonl: chunks de libro y guion {chunk_id, source, unit_ids, text, meta}
   - <titulo>_chunks_estadisticas.json: parámetros usados y tamaños, para comparar configuraciones
 
-Este archivo NO decide cómo se corta el texto: eso lo hace segmentar.py. No se modifica el texto: solo se agrupa y se reparte.
+Este archivo NO decide cómo se corta el texto: eso lo hace segmentar.py. Solo agrupa,
+reparte y antepone una cabecera estructural al libro; el guion ya empieza por la suya (B5-b).
 
 Uso, desde la raíz del proyecto:
     python -m chunking.trocear --config src/config/chunking.toml [--titulo hp1]
@@ -15,6 +16,7 @@ import argparse
 import json
 import statistics
 import sys
+from collections.abc import Callable
 
 from chunking.segmentar import crear_contador, trocear_guion, trocear_libro
 from comun.archivos import cargar_toml, escribir_jsonl, leer_jsonl, ruta
@@ -71,6 +73,35 @@ def _estadisticas(chunks: list[dict], parametros: dict) -> dict:
     # Resultado final: primero los parámetros y luego las cifras de cada fuente
     return {"parametros": parametros, **por_fuente}
 
+
+def _cabecera_estructural(chunk: dict, titulo: str) -> str:
+    """Cabecera común para que el chunk se entienda sin leer los anteriores.
+
+    Ejemplo: [HP1 - BOOK - Chapter 4: The Keeper of the Keys]
+
+    En el guion no se añade porque cada trozo ya empieza por la cabecera de la escena
+    (A4). Duplicarla gastaría tokens y un chunk largo superaría el límite de 512 del modelo.
+    """
+    contexto = chunk["meta"].get("context", "").strip()
+    if not contexto or chunk["text"].startswith(contexto):
+        return ""
+    return f"[{titulo.upper()} - {chunk['source'].upper()} - {contexto}]"
+
+
+def _anteponer_cabeceras(chunks: list[dict], titulo: str, contar: Callable[[str], int]) -> None:
+    """Añade la cabecera al principio de cada chunk y recalcula sus tokens.
+
+    La cabecera viaja dentro de "text" para que la vean BM25, el modelo denso y el
+    Cross-Encoder. Los ids y el resto de metadatos no cambian.
+    """
+    for chunk in chunks:
+        cabecera = _cabecera_estructural(chunk, titulo)
+        if not cabecera or chunk["text"].startswith(cabecera):
+            continue
+        chunk["text"] = f"{cabecera}\n{chunk['text']}"
+        chunk["meta"]["n_tokens"] = contar(chunk["text"])
+
+
 # TROCEAR UN TÍTULO (la función que hace todo el trabajo)
 def trocear_titulo(config: dict, titulo: str) -> None:
     # Contador de tokens
@@ -112,6 +143,10 @@ def trocear_titulo(config: dict, titulo: str) -> None:
     ids = [c["chunk_id"] for c in chunks]
     if len(ids) != len(set(ids)):  # no debería pasar: los ids salen de unit_ids únicos
         sys.exit(f"{titulo}: hay chunk_id repetidos")
+
+    # B5-b: el texto que se indexa lleva delante título, fuente y capítulo.
+    # Así el reranker entiende pronombres y referencias sin gastar ninguna llamada a un LLM.
+    _anteponer_cabeceras(chunks, titulo, contar)
 
     # Guardar los chunks en datos/chunks/<titulo>_chunks.jsonl
     escribir_jsonl(ruta(config, "chunks", titulo), chunks)

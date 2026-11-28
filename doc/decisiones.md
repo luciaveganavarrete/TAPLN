@@ -21,7 +21,7 @@ Opciones y pros y contras completos en `doc/plan.md`, sección 2. Aquí solo que
 | Flujo de git | Ramas `feature/<tarea>` | Trabajo en paralelo de tres personas con commits atómicos. |
 | Parámetros iniciales del chunking | Objetivo ~300 tokens, máximo 450, solape ~50 (libro) o 2 intervenciones (guion) | Punto de partida pequeño para preguntas factuales; las diapositivas dan 512-1024 y ~100 de solape. Se compara en E2/E3. Los tokens son una estimación (palabras x 1,5) hasta decidir B1. |
 | Solape del libro | Párrafos enteros hasta ~50 tokens, tope 2x | Con tope duro de 50 tokens, el 64% de los chunks se quedaban sin solape (el último párrafo suele ser más largo). |
-| Contexto de escena en el guion | La cabecera se repite dentro del `text` de cada trozo | Es lo decidido en A4; B5 sigue abierta para el libro (`meta.context` queda disponible). |
+| Contexto de escena en el guion | La cabecera se repite dentro del `text` de cada trozo | Es lo decidido en A4. B5 añade la cabecera equivalente al libro, donde el texto no la lleva. |
 
 ## Bloque B: representación y recuperación
 
@@ -32,7 +32,7 @@ Opciones y pros y contras completos en `doc/plan.md`, sección 2. Aquí solo que
 | B2 | Almacén vectorial | | |
 | B3 | Recuperación base | | |
 | B4 | Reranking | Cross-encoder `ms-marco-MiniLM-L6-v2` combinado con RRF ponderado (`peso=0.05`) sobre los 20 mejores chunks de cada bloque | Un cross-encoder pequeño es viable en CPU; sumarlo como ranking ponderado evita que sustituya al RRF y permite desempatar sin hundir resultados con más consenso. |
-| B5 | Contexto en el chunk | | |
+| B5 | Contexto en el chunk | b. Cabecera estructural `[HP1 - BOOK - Capítulo]` al principio del `text` del libro; el guion ya repite la cabecera de escena | Aporta contexto a pronombres y referencias sin llamadas a un LLM. En el guion sería redundante y un chunk superaría los 512 tokens del modelo. |
 | B6 | Preguntas comparativas | | |
 
 ## Bloque C: generación
