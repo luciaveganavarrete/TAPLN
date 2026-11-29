@@ -6,7 +6,7 @@ QUÉ HACE
 
 DOS ESTRATEGIAS, UN PROMPT PARA CADA UNA
     El sistema puede responder de dos maneras. Las dos se conservan: "una_llamada" es la de
-    partida y es contra la que se compara "por_fuente"
+    partida y es contra la que se compara "por_fuente" (ver doc/plan-respuesta-por-fuente.md).
     Quien elige una u otra es generacion/responder.py.
 
     "una_llamada" (la original)
@@ -14,13 +14,23 @@ DOS ESTRATEGIAS, UN PROMPT PARA CADA UNA
         UNA llamada al LLM, que ve a la vez los pasajes del libro y los del guion.
 
     "por_fuente" (la nueva)
-        construir_prompt_fuente(pregunta, "book", chunks_libro)    -> una llamada
-        construir_prompt_fuente(pregunta, "script", chunks_guion)  -> otra llamada
+        construir_prompt_fuente(pregunta, "book", chunks_libro)    -> llamada 1
+        construir_prompt_fuente(pregunta, "script", chunks_guion)  -> llamada 2
         Cada llamada ve UNA sola fuente, así que no puede atribuir a una fuente un dato de
         la otra.
+        construir_prompt_conclusion(pregunta, respuesta_libro, respuesta_guion) -> llamada 3
+        Junta las dos respuestas en tres líneas (In the book / In the script / Comparison)
+        sin ver los pasajes. Solo se usa si responden las dos fuentes.
 
     Las dos comparten las reglas 1-4 (las mismas palabras), la forma de presentar los
     pasajes (formatear_bloque), el recordatorio final y la revisión de las citas.
+
+QUÉ HAY EN ESTE ARCHIVO, EN ORDEN
+    1. Piezas comunes a las dos estrategias
+    2. Estrategia "una_llamada": PROMPT_SISTEMA y construir_prompt
+    3. Estrategia "por_fuente": PROMPT_FUENTE, EJEMPLO_FUENTE y construir_prompt_fuente
+       (llamadas 1 y 2); PROMPT_CONCLUSION y construir_prompt_conclusion (llamada 3)
+    4. Revisión de la respuesta: extraer_citas, validar_citas y es_abstencion
 """
 
 import re
@@ -186,6 +196,51 @@ def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]) -> P
         usuario=(
             f"Context:\n\n{formatear_bloque(etiqueta, chunks)}\n\n"
             f"Question: {pregunta.strip()}\n\n{RECORDATORIO}\n\nAnswer:"
+        ),
+    )
+
+
+# Llamada 3: junta las respuestas de las llamadas 1 y 2. NO ve los pasajes: solo compara dos
+# frases cortas, así es más difícil que mezcle fuentes o invente. La regla 4 corrige un fallo
+# visto al probar: decir que el libro "no menciona" algo que sí está en el libro, solo porque
+# la respuesta del libro no lo incluía. El ejemplo es el mismo de Anna y Tom.
+PROMPT_CONCLUSION = """You combine two answers to the same question about "Harry Potter and \
+the Philosopher's Stone": one written using ONLY passages from the BOOK (the novel) and one \
+written using ONLY passages from the SCRIPT (the film's shooting script).
+
+Write exactly these three lines:
+In the book: <the book answer, with its citations>
+In the script: <the script answer, with its citations>
+Comparison: <one sentence: what both answers have in common and how they differ, if they do>
+
+Rules:
+1. Use only the two answers. Do not add facts or citations that are not in them.
+2. Keep the citations in square brackets exactly as they appear.
+3. If both answers say the same thing, say so. Do not invent differences.
+4. If one answer gives a detail that the other does not mention, say that it does not \
+appear in the retrieved book (or script) passages. Do not say that the book or the script \
+does not contain it: only some passages were retrieved.
+
+Example (invented, only to show the format):
+Question: What does Anna give Tom?
+BOOK answer: Anna gives Tom a red scarf [hp1:book:ch99:c99].
+SCRIPT answer: Anna gives Tom a blue hat [hp1:script:sc999:c99].
+
+In the book: Anna gives Tom a red scarf [hp1:book:ch99:c99].
+In the script: Anna gives Tom a blue hat [hp1:script:sc999:c99].
+Comparison: In both Anna gives Tom a present, but in the book it is a red scarf and in \
+the script a blue hat."""
+
+
+def construir_prompt_conclusion(pregunta: str, respuesta_libro: str, respuesta_guion: str) -> Prompt:
+    """Prompt de la llamada 3 de "por_fuente": la pregunta y las dos respuestas, sin pasajes.
+    El mensaje del usuario tiene la misma forma que la entrada del ejemplo."""
+    return Prompt(
+        sistema=PROMPT_CONCLUSION,
+        usuario=(
+            f"Question: {pregunta.strip()}\n"
+            f"BOOK answer: {respuesta_libro.strip()}\n"
+            f"SCRIPT answer: {respuesta_guion.strip()}"
         ),
     )
 

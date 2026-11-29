@@ -16,6 +16,7 @@ sys.path.insert(0, str(RAIZ / "src"))
 from generacion.prompt import (  # noqa: E402
     FRASE_ABSTENCION,
     construir_prompt,
+    construir_prompt_conclusion,
     construir_prompt_fuente,
     es_abstencion,
     extraer_citas,
@@ -137,6 +138,36 @@ class TestPromptFuente(unittest.TestCase):
         guion = construir_prompt_fuente("q", "script", []).sistema
         self.assertEqual(extraer_citas(libro), ["hp1:book:ch99:c99"])
         self.assertEqual(extraer_citas(guion), ["hp1:script:sc999:c99"])
+
+
+class TestPromptConclusion(unittest.TestCase):
+    """construir_prompt_conclusion: llamada 3 de la estrategia "por_fuente"."""
+
+    def test_lleva_la_pregunta_y_las_dos_respuestas_sin_pasajes(self):
+        usuario = construir_prompt_conclusion(
+            "What does Hagrid give Harry?", "A cake [hp1:book:ch04:c003].", "An owl [hp1:script:sc057:c001]."
+        ).usuario
+        self.assertEqual(
+            usuario,
+            "Question: What does Hagrid give Harry?\n"
+            "BOOK answer: A cake [hp1:book:ch04:c003].\n"
+            "SCRIPT answer: An owl [hp1:script:sc057:c001].",
+        )
+        self.assertNotIn("passages ===", usuario)
+
+    def test_pide_las_tres_lineas(self):
+        sistema = construir_prompt_conclusion("q", "a", "b").sistema
+        for linea in ("In the book:", "In the script:", "Comparison:"):
+            with self.subTest(linea=linea):
+                self.assertIn(linea, sistema)
+
+    def test_no_debe_decir_que_una_fuente_no_lo_tiene(self):
+        sistema = construir_prompt_conclusion("q", "a", "b").sistema
+        self.assertIn("does not appear in the retrieved book (or script) passages", sistema)
+
+    def test_los_ids_del_ejemplo_no_existen(self):
+        sistema = construir_prompt_conclusion("q", "a", "b").sistema
+        self.assertEqual(extraer_citas(sistema), ["hp1:book:ch99:c99", "hp1:script:sc999:c99"])
 
 
 if __name__ == "__main__":
