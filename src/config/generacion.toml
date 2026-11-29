@@ -35,6 +35,15 @@ espera_inicial = 2.0
 modelo = "qwen2.5:14b"
 url = "http://localhost:11434"
 
+[estrategia]
+# Cómo se genera la respuesta:
+#   "una_llamada": la original. UNA llamada al LLM con los pasajes del libro y del guion.
+#   "por_fuente":  una llamada con los pasajes del libro, otra con los del guion y una
+#                  tercera que compara las dos respuestas (siempre, también si alguna o
+#                  las dos no encontraron la respuesta).
+# La búsqueda es la misma en las dos: solo cambia cómo se le pregunta al LLM.
+modo = "una_llamada"
+
 [contexto]
 # Chunks que se mandan al LLM de CADA fuente (libro y guion), tomados de su propio
 # ranking híbrido. Con 3 son 6 fragmentos de ~300 tokens, unos 2.000 tokens por pregunta.

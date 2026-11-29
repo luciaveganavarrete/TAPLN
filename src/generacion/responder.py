@@ -6,11 +6,17 @@ FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, cita
        este paso no existe y el sistema es el baseline de siempre.
     1. BuscadorHibrido (embeddings/buscar.py) devuelve los mejores chunks del libro y del
        guion por separado.
-    2. Se quedan los `por_source` primeros de cada fuente (3 + 3 por defecto) y NO el
-       bloque "global": con la fusión global una sola fuente puede ocupar todo el
+    2. Se quedan los `por_source` primeros de cada fuente ([contexto] de generacion.toml) y
+       NO el bloque "global": con la fusión global una sola fuente puede ocupar todo el
        contexto, y así el LLM siempre ve las dos y puede responder a las comparativas.
-    3. prompt.construir_prompt monta el mensaje; llm.generar lo manda al modelo.
-    4. prompt.validar_citas separa las citas válidas de las inventadas.
+    3. Se genera la respuesta según [estrategia] modo de generacion.toml:
+         "una_llamada"  prompt.construir_prompt con las dos fuentes -> 1 llamada al LLM.
+         "por_fuente"   prompt.construir_prompt_fuente con el libro (llamada 1) y con el
+                        guion (llamada 2). construir_prompt_conclusion las compara SIEMPRE
+                        (llamada 3), también cuando una o las dos no encontraron la respuesta:
+                        es el LLM quien lo dice o quien se abstiene.
+    4. prompt.validar_citas separa las citas válidas de las inventadas, sobre la respuesta
+       final (la que ve el usuario).
 
 SALIDA (dict, serializable a JSON; las claves van en inglés porque es el contrato I4)
     question, answer, contexts, citations (válidas), invented_citations, abstained,
@@ -18,6 +24,10 @@ SALIDA (dict, serializable a JSON; las claves van en inglés porque es el contra
     (los tres últimos: tokens reales que cuenta Ollama y contexto configurado)
     retrieval_query (texto con el que se buscó; = question en el baseline) y rewrite
     (detalle de la reformulación, o None si no se reformuló)
+    strategy ("una_llamada" o "por_fuente") y book_answer / script_answer (lo que respondió
+    cada llamada por fuente; None en "una_llamada").
+    En "por_fuente": abstained es True solo si se abstienen las TRES llamadas, y
+    prompt_tokens es el mayor de las tres (el que puede no caber en num_ctx).
 
 PARA EVALUAR MUCHAS PREGUNTAS: crear UN Respondedor y llamar a .responder() en el bucle.
 La función answer() de abajo crea un Respondedor nuevo en cada llamada (más lento).
@@ -37,8 +47,14 @@ sys.path.append(str(SRC / "embeddings"))
 
 from buscar import BuscadorHibrido  # noqa: E402
 from comun.archivos import cargar_toml  # noqa: E402
-from generacion.llm import generar  # noqa: E402
-from generacion.prompt import construir_prompt, es_abstencion, validar_citas  # noqa: E402
+from generacion.llm import RespuestaLLM, generar  # noqa: E402
+from generacion.prompt import (  # noqa: E402
+    construir_prompt,
+    construir_prompt_conclusion,
+    construir_prompt_fuente,
+    es_abstencion,
+    validar_citas,
+)
 from generacion.reformular import ParametrosReformulacion, Reformulador  # noqa: E402
 
 CONFIG_EMBEDDINGS_POR_DEFECTO = "src/config/embeddings.toml"
@@ -69,6 +85,9 @@ class Respondedor:
         seccion = config.get("contexto", {})
         self.por_source = int(seccion.get("por_source", POR_SOURCE_POR_DEFECTO))
         self.rerank = bool(seccion.get("rerank", False))
+
+        # Estrategia de generación ([estrategia] modo). Sin la sección, la original.
+        self.modo = config.get("estrategia", {}).get("modo", "una_llamada")
 
         if config_embeddings is None:
             ruta = seccion.get("config_embeddings", CONFIG_EMBEDDINGS_POR_DEFECTO)
@@ -117,32 +136,77 @@ class Respondedor:
         ):
             pregunta_prompt = reformulacion.reformulada
 
-        prompt = construir_prompt(pregunta_prompt, chunks_book, chunks_script)
-        respuesta = generar(prompt.sistema, prompt.usuario, self.config)
+        if self.modo == "por_fuente":
+            texto, por_fuente, llamadas = self._generar_por_fuente(
+                pregunta_prompt, chunks_book, chunks_script
+            )
+            # Se abstiene si se abstienen las tres; si la 3 se inventa algo, no cuenta.
+            abstuvo = all(es_abstencion(t) for t in (por_fuente["book"], por_fuente["script"], texto))
+        else:  # "una_llamada": la original, sin cambios
+            prompt = construir_prompt(pregunta_prompt, chunks_book, chunks_script)
+            llamadas = [generar(prompt.sistema, prompt.usuario, self.config)]
+            texto, por_fuente = llamadas[0].texto, {}
+            abstuvo = es_abstencion(texto)
 
         contextos = chunks_book + chunks_script
         ids_enviados = {chunk["chunk_id"] for chunk in contextos}
-        citas_validas, citas_inventadas = validar_citas(respuesta.texto, ids_enviados)
+        citas_validas, citas_inventadas = validar_citas(texto, ids_enviados)
 
         return {
             "question": pregunta,
-            "answer": respuesta.texto,
+            "answer": texto,
             "contexts": [
                 {campo: chunk[campo] for campo in CAMPOS_CONTEXTO} for chunk in contextos
             ],
             "citations": citas_validas,
             "invented_citations": citas_inventadas,
-            "abstained": es_abstencion(respuesta.texto),
-            "empty": respuesta.vacia,
-            "finish_reason": respuesta.motivo_fin,
-            "model": respuesta.modelo,
-            "from_cache": respuesta.desde_cache,
-            "prompt_tokens": respuesta.tokens_prompt,
-            "completion_tokens": respuesta.tokens_respuesta,
-            "num_ctx": respuesta.num_ctx,
+            "abstained": abstuvo,
+            "empty": not texto.strip(),
+            **_resumen_llamadas(llamadas),
             "retrieval_query": consulta,
             "rewrite": asdict(reformulacion) if reformulacion else None,
+            "strategy": self.modo,
+            "book_answer": por_fuente.get("book"),
+            "script_answer": por_fuente.get("script"),
         }
+
+    def _generar_por_fuente(
+        self, pregunta: str, chunks_book: list[dict], chunks_script: list[dict]
+    ) -> tuple[str, dict[str, str], list[RespuestaLLM]]:
+        """Estrategia "por_fuente". Devuelve (respuesta final, {fuente: lo que respondió su
+        llamada}, llamadas hechas al LLM)."""
+        llamadas: list[RespuestaLLM] = []
+        por_fuente: dict[str, str] = {}
+
+        # Llamadas 1 y 2: cada una ve SOLO los pasajes de su fuente.
+        for fuente, chunks in (("book", chunks_book), ("script", chunks_script)):
+            prompt = construir_prompt_fuente(pregunta, fuente, chunks)
+            llamada = generar(prompt.sistema, prompt.usuario, self.config)
+            llamadas.append(llamada)
+            por_fuente[fuente] = llamada.texto
+
+        # Llamada 3, siempre: compara las dos respuestas (o se abstiene si no hay ninguna).
+        prompt = construir_prompt_conclusion(pregunta, por_fuente["book"], por_fuente["script"])
+        llamada = generar(prompt.sistema, prompt.usuario, self.config)
+        llamadas.append(llamada)
+        return llamada.texto, por_fuente, llamadas
+
+
+def _resumen_llamadas(llamadas: list[RespuestaLLM]) -> dict:
+    """Las claves de la salida que vienen del LLM. Con varias llamadas, prompt_tokens es el
+    mayor (el que puede no caber en num_ctx), completion_tokens la suma y el resto, de la
+    última llamada. Con una sola llamada ("una_llamada") dan lo mismo que antes."""
+    ultima = llamadas[-1]
+    prompts = [r.tokens_prompt for r in llamadas if r.tokens_prompt is not None]
+    respuestas = [r.tokens_respuesta for r in llamadas if r.tokens_respuesta is not None]
+    return {
+        "finish_reason": ultima.motivo_fin,
+        "model": ultima.modelo,
+        "from_cache": ultima.desde_cache,
+        "prompt_tokens": max(prompts, default=None),
+        "completion_tokens": sum(respuestas) if respuestas else None,
+        "num_ctx": ultima.num_ctx,
+    }
 
 
 def answer(question: str, config: dict) -> dict:

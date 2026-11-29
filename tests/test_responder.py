@@ -65,6 +65,8 @@ def respuesta(texto: str) -> RespuestaLLM:
 
 
 class TestResponder(unittest.TestCase):
+    """Estrategia "una_llamada" (la original, la que se usa si no se dice otra cosa)."""
+
     def setUp(self):
         self.respondedor = Respondedor({"contexto": {"por_source": 2}}, CONFIG_EMBEDDINGS)
         self.respondedor.buscador = BuscadorFalso()
@@ -118,6 +120,91 @@ class TestResponder(unittest.TestCase):
 
     def test_el_resultado_es_serializable_a_json(self):
         json.dumps(self._responder("Cake [hp1:book:ch04:c003]."))
+
+
+# Lo que "devuelve el LLM" en cada llamada de los tests de "por_fuente".
+LIBRO = "A cake [hp1:book:ch04:c003]."
+GUION = "An owl [hp1:script:sc057:c001]."
+CONCLUSION = (
+    "In both the book and the script, Hagrid gives Harry a present: a cake in the book "
+    "[hp1:book:ch04:c003] and an owl in the script [hp1:script:sc057:c001]."
+)
+CONCLUSION_SOLO_LIBRO = (
+    "Only the book answers: Hagrid gives Harry a cake [hp1:book:ch04:c003]. "
+    "It does not appear in the retrieved script passages."
+)
+
+
+class TestResponderPorFuente(unittest.TestCase):
+    """Estrategia "por_fuente": una llamada por fuente y una tercera que compara."""
+
+    def setUp(self):
+        config = {"contexto": {"por_source": 2}, "estrategia": {"modo": "por_fuente"}}
+        self.respondedor = Respondedor(config, CONFIG_EMBEDDINGS)
+        self.respondedor.buscador = BuscadorFalso()
+
+    def _responder(self, *textos_llm: str) -> tuple[dict, list[str]]:
+        """Cada texto es lo que devuelve una llamada, en orden: libro, guion y conclusión.
+        Devuelve el resultado y el mensaje de usuario que recibió cada llamada."""
+        with patch(
+            "generacion.responder.generar", side_effect=[respuesta(t) for t in textos_llm]
+        ) as generar:
+            resultado = self.respondedor.responder("What does Hagrid give Harry?")
+        mensajes = [llamada.args[1] for llamada in generar.call_args_list]
+        self.assertEqual(len(mensajes), len(textos_llm))  # se usaron todas, ni una más
+        return resultado, mensajes
+
+    def test_responden_las_dos_tres_llamadas(self):
+        resultado, mensajes = self._responder(LIBRO, GUION, CONCLUSION)
+        self.assertEqual(resultado["answer"], CONCLUSION)
+        self.assertEqual((resultado["book_answer"], resultado["script_answer"]), (LIBRO, GUION))
+        self.assertEqual(resultado["citations"], ["hp1:book:ch04:c003", "hp1:script:sc057:c001"])
+        self.assertFalse(resultado["abstained"])
+
+    def test_cada_llamada_ve_solo_su_fuente(self):
+        _, (libro, guion, conclusion) = self._responder(LIBRO, GUION, CONCLUSION)
+        self.assertIn("=== BOOK passages ===", libro)
+        self.assertNotIn("SCRIPT", libro)
+        self.assertIn("=== SCRIPT passages ===", guion)
+        self.assertNotIn("BOOK", guion)
+        self.assertIn(f"BOOK answer: {LIBRO}", conclusion)
+        self.assertIn(f"SCRIPT answer: {GUION}", conclusion)
+
+    def test_se_busca_una_sola_vez(self):
+        self._responder(LIBRO, GUION, CONCLUSION)
+        self.assertEqual(len(self.respondedor.buscador.llamadas), 1)
+
+    def test_si_solo_responde_una_la_llamada_3_lo_compara(self):
+        resultado, (_, _, conclusion) = self._responder(LIBRO, FRASE_ABSTENCION, CONCLUSION_SOLO_LIBRO)
+        self.assertIn(f"SCRIPT answer: {FRASE_ABSTENCION}", conclusion)  # se lo decimos tal cual
+        self.assertEqual(resultado["answer"], CONCLUSION_SOLO_LIBRO)  # y lo escribe el LLM
+        self.assertFalse(resultado["abstained"])
+
+    def test_si_no_responde_ninguna_la_llamada_3_se_abstiene(self):
+        resultado, (_, _, conclusion) = self._responder(
+            FRASE_ABSTENCION, FRASE_ABSTENCION, FRASE_ABSTENCION
+        )
+        self.assertIn(f"BOOK answer: {FRASE_ABSTENCION}", conclusion)
+        self.assertIn(f"SCRIPT answer: {FRASE_ABSTENCION}", conclusion)
+        self.assertEqual(resultado["answer"], FRASE_ABSTENCION)
+        self.assertTrue(resultado["abstained"])
+
+    def test_si_no_responde_ninguna_y_la_3_se_inventa_algo_no_es_abstencion(self):
+        # Las dos fuentes se abstienen, pero la llamada 3 responde con lo que sabe: es un
+        # fallo, y tiene que verse (abstained = False).
+        resultado, _ = self._responder(FRASE_ABSTENCION, FRASE_ABSTENCION, "Dobby is a house-elf.")
+        self.assertEqual(resultado["answer"], "Dobby is a house-elf.")
+        self.assertFalse(resultado["abstained"])
+
+    def test_tokens_de_varias_llamadas(self):
+        llamadas = [
+            RespuestaLLM(t, "m", "stop", vacia=False, tokens_prompt=p, tokens_respuesta=c, num_ctx=8192)
+            for t, p, c in ((LIBRO, 3000, 20), (GUION, 2000, 30), (CONCLUSION, 300, 50))
+        ]
+        with patch("generacion.responder.generar", side_effect=llamadas):
+            resultado = self.respondedor.responder("What does Hagrid give Harry?")
+        self.assertEqual(resultado["prompt_tokens"], 3000)  # el mayor
+        self.assertEqual(resultado["completion_tokens"], 100)  # la suma
 
 
 if __name__ == "__main__":

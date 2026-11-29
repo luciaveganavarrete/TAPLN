@@ -151,19 +151,38 @@ class TestPromptConclusion(unittest.TestCase):
             usuario,
             "Question: What does Hagrid give Harry?\n"
             "BOOK answer: A cake [hp1:book:ch04:c003].\n"
-            "SCRIPT answer: An owl [hp1:script:sc057:c001].",
+            "SCRIPT answer: An owl [hp1:script:sc057:c001].\n\n"
+            "Answer:",
         )
         self.assertNotIn("passages ===", usuario)
 
-    def test_pide_las_tres_lineas(self):
+    def test_pide_comparar_primero_lo_comun_y_luego_las_diferencias(self):
         sistema = construir_prompt_conclusion("q", "a", "b").sistema
-        for linea in ("In the book:", "In the script:", "Comparison:"):
-            with self.subTest(linea=linea):
-                self.assertIn(linea, sistema)
+        self.assertIn("first what both answers have in common, then how they differ", sistema)
+        self.assertIn("In both the book and the script", sistema)  # el ejemplo 1
+        self.assertNotIn("In the book:", sistema)  # ya no es una línea por fuente
 
-    def test_no_debe_decir_que_una_fuente_no_lo_tiene(self):
+    def test_reglas_de_no_aparece_y_de_abstencion(self):
         sistema = construir_prompt_conclusion("q", "a", "b").sistema
-        self.assertIn("does not appear in the retrieved book (or script) passages", sistema)
+        for frase in (
+            "does not appear in the retrieved book (or script) passages",  # regla 4
+            f'If one answer is "{FRASE_ABSTENCION}"',  # regla 5
+            f'If both answers are "{FRASE_ABSTENCION}", reply exactly',  # regla 6
+            "Answer: Only the book answers:",  # ejemplo 2
+            f"Answer: {FRASE_ABSTENCION}",  # ejemplo 3
+        ):
+            with self.subTest(frase=frase):
+                self.assertIn(frase, sistema)
+
+    def test_sin_barras_sueltas_en_los_prompts(self):
+        # Una "\" seguida de un espacio al final de una línea no une las líneas: se queda
+        # dentro del texto que recibe el modelo.
+        for prompt in (
+            construir_prompt("q", [], []).sistema,
+            construir_prompt_fuente("q", "book", []).sistema,
+            construir_prompt_conclusion("q", "a", "b").sistema,
+        ):
+            self.assertNotIn("\\", prompt)
 
     def test_los_ids_del_ejemplo_no_existen(self):
         sistema = construir_prompt_conclusion("q", "a", "b").sistema
