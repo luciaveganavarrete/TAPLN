@@ -19,6 +19,8 @@ de la primera palabra: ábrelo entero en datos/procesado/hp1_book.txt o hp1_scri
 
 FORMATO DEL TEST SET (contrato I5 de doc/plan.md): un JSON por línea con
     qid, question, type, split ("dev" o "test"), reference_answer, gold_evidence
+y, solo en las preguntas que tienen respuesta en el libro Y en el guion, también
+    reference_book, reference_script   (la respuesta según cada fuente)
 Detalles y reglas de anotación: evaluacion/testset/LEEME.md
 """
 
@@ -36,6 +38,7 @@ SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
 
 from comun.archivos import leer_jsonl  # noqa: E402
+from evaluacion.metricas import fuente_de_unidad  # noqa: E402
 
 TESTSET_POR_DEFECTO = "evaluacion/testset/testset.jsonl"
 CARPETA_PROCESADO = Path("datos/procesado")
@@ -44,6 +47,12 @@ CARPETA_CHUNKS = Path("datos/chunks")
 CAMPOS = ("qid", "question", "type", "split", "reference_answer", "gold_evidence")
 SPLITS = ("dev", "test")
 TIPO_SIN_RESPUESTA = "no-respondible"
+# "referencia": la pregunta nombra un capítulo o una escena ("In chapter 4, ...", "In the
+# opening scene, ..."). Sirve para medir los filtros de búsqueda.
+TIPOS = (
+    "factual-libro", "factual-guion", "comparativa", "parafrasis", "perturbada",
+    "referencia", TIPO_SIN_RESPUESTA,
+)
 # Una pregunta cuyo vocabulario ya está casi todo en la evidencia es "casi copiada": BM25 la
 # acierta sin esfuerzo y no mide nada útil. Se avisa a partir de esta fracción.
 UMBRAL_COPIA = 0.8
@@ -121,6 +130,7 @@ def validar_registros(registros: list[dict], ids_validos: set[str], unidades: di
     avisos: list[str] = []
     qids: Counter = Counter()
     preguntas: Counter = Counter()
+    splits_por_unidad: defaultdict = defaultdict(set)  # unidad -> splits donde es evidencia
 
     for i, r in enumerate(registros, start=1):
         etiqueta = f"línea {i} ({r.get('qid', '?')})"
@@ -135,6 +145,8 @@ def validar_registros(registros: list[dict], ids_validos: set[str], unidades: di
             errores.append(f"{etiqueta}: question vacía")
         if r["split"] not in SPLITS:
             errores.append(f"{etiqueta}: split {r['split']!r} (usa {SPLITS})")
+        if r["type"] not in TIPOS:
+            errores.append(f"{etiqueta}: tipo {r['type']!r} (usa {TIPOS})")
         if not isinstance(r["gold_evidence"], list):
             errores.append(f"{etiqueta}: gold_evidence debe ser una lista")
             continue
@@ -145,6 +157,7 @@ def validar_registros(registros: list[dict], ids_validos: set[str], unidades: di
         for unidad in gold:
             if unidad not in ids_validos:
                 errores.append(f"{etiqueta}: la unidad {unidad!r} no existe en los chunks")
+            splits_por_unidad[unidad].add(r["split"])
 
         sin_respuesta = r["type"] == TIPO_SIN_RESPUESTA
         if sin_respuesta and gold:
@@ -154,6 +167,16 @@ def validar_registros(registros: list[dict], ids_validos: set[str], unidades: di
         if not sin_respuesta and not str(r["reference_answer"]).strip():
             errores.append(f"{etiqueta}: falta reference_answer")
 
+        # Referencias por fuente: van las dos o ninguna, y cada una necesita evidencia de su fuente.
+        por_fuente = {fuente: r.get(f"reference_{fuente}") for fuente in ("book", "script")}
+        if any(por_fuente.values()):
+            fuentes_gold = {fuente_de_unidad(u) for u in gold}
+            for fuente, referencia in por_fuente.items():
+                if not referencia:
+                    errores.append(f"{etiqueta}: tiene una referencia por fuente; falta reference_{fuente}")
+                elif fuente not in fuentes_gold:
+                    errores.append(f"{etiqueta}: tiene reference_{fuente} pero ninguna unidad de {fuente} en gold_evidence")
+
         if unidades and gold and not sin_respuesta:
             evidencia = set().union(*(tokens_contenido(unidades[u]["text"]) for u in gold if u in unidades))
             consulta = tokens_contenido(r["question"])
@@ -162,6 +185,11 @@ def validar_registros(registros: list[dict], ids_validos: set[str], unidades: di
 
     errores += [f"qid repetido: {q}" for q, n in qids.items() if n > 1]
     errores += [f"pregunta repetida: {q!r}" for q, n in preguntas.items() if n > 1]
+    # Si una misma evidencia está en dev y en test, ajustar con el dev "enseña" parte del test.
+    errores += [
+        f"la unidad {u} es evidencia en dev y en test: pasa esas preguntas al mismo split"
+        for u, splits in splits_por_unidad.items() if len(splits) > 1
+    ]
     return errores, avisos
 
 
