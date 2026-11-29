@@ -1,0 +1,212 @@
+"""Funciones compartidas por los scripts de evaluación: leer el test set y calcular métricas.
+
+Las usan comparar_reformulacion.py (experimento E16) y evaluar.py. Están aquí, y no en uno
+de esos scripts, para que ningún script tenga que importar de otro.
+
+Son las mismas funciones que había en comparar_reformulacion.py, movidas sin cambios.
+"""
+
+import math
+import string
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+from comun.archivos import leer_jsonl
+from comun.chunks import chunks_por_source
+from generacion.prompt import PATRON_CHUNK_ID
+
+KS_POR_DEFECTO = (1, 3, 5, 8)
+
+
+# =============================================================================
+# TEST SET
+# =============================================================================
+
+def unidades_gold(registro: dict) -> list[str]:
+    """Ids de unidad de la evidencia de una pregunta, sin repetir y en orden."""
+    unidades = []
+    for elemento in registro.get("gold_evidence") or []:
+        unidad = elemento.get("unit_id") if isinstance(elemento, dict) else elemento
+        if unidad and unidad not in unidades:
+            unidades.append(unidad)
+    return unidades
+
+
+def fuente_de_unidad(unit_id: str) -> str:
+    """'hp1:book:ch06:p002' -> 'book'; 'hp1:script:sc057' -> 'script'."""
+    partes = unit_id.split(":")
+    return partes[1] if len(partes) > 1 else ""
+
+
+def leer_testset(ruta: Path, split: str) -> list[dict]:
+    """Preguntas del split pedido ('all' = todas). Las que no traen split cuentan como dev."""
+    registros = leer_jsonl(ruta)
+    for i, registro in enumerate(registros):
+        if not registro.get("question"):
+            sys.exit(f"{ruta}: la línea {i + 1} no tiene 'question'")
+        registro.setdefault("qid", f"q{i + 1:03d}")
+    repetidos = [q for q, n in Counter(r["qid"] for r in registros).items() if n > 1]
+    if repetidos:
+        sys.exit(f"{ruta}: qid repetidos: {repetidos[:5]}")
+    if split == "all":
+        return registros
+    return [r for r in registros if r.get("split", "dev") == split]
+
+
+def unidades_de_chunks(config_embeddings: dict) -> dict[str, set[str]]:
+    """{chunk_id: {unit_id, ...}} de todos los chunks (libro y guion)."""
+    mapa = {}
+    for fuente in config_embeddings.get("sources", ["book", "script"]):
+        for chunk in chunks_por_source(config_embeddings, fuente):
+            mapa[chunk["chunk_id"]] = set(chunk["unit_ids"])
+    return mapa
+
+
+# =============================================================================
+# MÉTRICAS DE RECUPERACIÓN (lógica pura)
+# =============================================================================
+
+def evaluar_ranking(
+    bloques: dict[str, list[str]],
+    gold: list[str],
+    unidades_por_chunk: dict[str, set[str]],
+    ks: tuple[int, ...],
+) -> dict:
+    """Mide un ranking contra la evidencia de una pregunta.
+
+    `bloques` = {"book": [chunk_id, ...], "script": [...]} (los rankings que ve el
+    generador). Una unidad de evidencia se "encuentra" en el puesto r de SU fuente si el
+    chunk de ese puesto la contiene (chunk.unit_ids). Devuelve:
+        rango_unidad  {unidad: puesto o None}
+        primer_rango  el mejor puesto entre todas las unidades (None si ninguna)
+        rr            1 / primer_rango (0 si ninguna)
+        hit[k]        1 si alguna unidad aparece en los k primeros de su fuente
+        recall[k]     fracción de unidades de evidencia que aparecen en los k primeros
+    """
+    rangos: dict[str, int | None] = {}
+    for unidad in gold:
+        ranking = bloques.get(fuente_de_unidad(unidad), [])
+        rangos[unidad] = next(
+            (puesto for puesto, chunk_id in enumerate(ranking, start=1)
+             if unidad in unidades_por_chunk.get(chunk_id, ())),
+            None,
+        )
+
+    encontrados = [r for r in rangos.values() if r is not None]
+    primer = min(encontrados) if encontrados else None
+    return {
+        "rango_unidad": rangos,
+        "primer_rango": primer,
+        "rr": 1.0 / primer if primer else 0.0,
+        "hit": {k: int(any(r <= k for r in encontrados)) for k in ks},
+        "recall": {k: sum(r <= k for r in encontrados) / len(gold) for k in ks},
+    }
+
+
+# =============================================================================
+# ESTADÍSTICA PAREADA (lógica pura)
+# =============================================================================
+
+def prueba_signos(mejoran: int, empeoran: int) -> float | None:
+    """p-valor bilateral exacto de la prueba de los signos (los empates no cuentan).
+    None si no hay ninguna pregunta con diferencia."""
+    n = mejoran + empeoran
+    if n == 0:
+        return None
+    cola = sum(math.comb(n, i) for i in range(min(mejoran, empeoran) + 1)) / 2**n
+    return min(1.0, 2 * cola)
+
+
+def bootstrap_ic(diferencias: list[float], remuestreos: int, semilla: int) -> tuple[float, float] | None:
+    """Intervalo de confianza al 95 % de la media de las diferencias (percentiles).
+    Con la semilla fija da siempre el mismo resultado."""
+    if len(diferencias) < 2:
+        return None
+    rng = np.random.default_rng(semilla)
+    datos = np.asarray(diferencias, dtype=float)
+    medias = rng.choice(datos, size=(remuestreos, len(datos)), replace=True).mean(axis=1)
+    return float(np.percentile(medias, 2.5)), float(np.percentile(medias, 97.5))
+
+
+def comparar_pareado(base: list[float], brazo: list[float], remuestreos: int, semilla: int) -> dict:
+    """Compara dos listas de valores de las MISMAS preguntas, en el mismo orden."""
+    diferencias = [b - a for a, b in zip(base, brazo)]
+    mejoran = sum(d > 1e-12 for d in diferencias)
+    empeoran = sum(d < -1e-12 for d in diferencias)
+    ic = bootstrap_ic(diferencias, remuestreos, semilla)
+    return {
+        "n": len(diferencias),
+        "media_base": float(np.mean(base)) if base else None,
+        "media_brazo": float(np.mean(brazo)) if brazo else None,
+        "diferencia": float(np.mean(diferencias)) if diferencias else None,
+        "ic95": list(ic) if ic else None,
+        "mejoran": int(mejoran),
+        "empeoran": int(empeoran),
+        "empatan": len(diferencias) - int(mejoran) - int(empeoran),
+        "p_signos": prueba_signos(int(mejoran), int(empeoran)),
+    }
+
+
+# =============================================================================
+# MÉTRICAS DE RESPUESTA (lógica pura)
+# =============================================================================
+
+_ARTICULOS = {"a", "an", "the"}
+
+
+def normalizar_tokens(texto: str) -> list[str]:
+    """Minúsculas, sin ids de chunk, sin puntuación ni artículos (como SQuAD)."""
+    texto = PATRON_CHUNK_ID.sub(" ", texto.lower())
+    texto = texto.translate(str.maketrans({c: " " for c in string.punctuation + "“”‘’—"}))
+    return [t for t in texto.split() if t not in _ARTICULOS]
+
+
+def f1_y_recall_tokens(respuesta: str, referencia: str) -> tuple[float, float]:
+    """F1 y recall de tokens de `respuesta` contra `referencia` (multiconjunto, como SQuAD).
+    El F1 castiga las respuestas largas; el recall mide si dice lo que debe aunque se alargue."""
+    resp, ref = normalizar_tokens(respuesta), normalizar_tokens(referencia)
+    comunes = sum((Counter(resp) & Counter(ref)).values())
+    if not resp or not ref or comunes == 0:
+        return 0.0, 0.0
+    precision, recall = comunes / len(resp), comunes / len(ref)
+    return 2 * precision * recall / (precision + recall), recall
+
+
+def metricas_generacion(resultado: dict, registro: dict, unidades_por_chunk: dict[str, set[str]]) -> dict:
+    """Indicadores gruesos de una respuesta: F1 y recall de tokens contra la referencia, si
+    cita algún chunk que contiene la evidencia y si se abstiene."""
+    gold = set(unidades_gold(registro))
+    referencia = registro.get("reference_answer")
+    f1 = recall = None
+    if referencia and gold and not resultado["abstained"]:
+        f1, recall = f1_y_recall_tokens(resultado["answer"], referencia)
+    elif referencia and gold:  # se abstuvo ante una pregunta con respuesta: cuenta como 0
+        f1 = recall = 0.0
+    cita_evidencia = None
+    if gold:
+        cita_evidencia = int(any(unidades_por_chunk.get(c, set()) & gold for c in resultado["citations"]))
+    return {
+        "answer": resultado["answer"],
+        "citations": resultado["citations"],
+        "invented_citations": resultado["invented_citations"],
+        "abstained": resultado["abstained"],
+        "f1": f1,
+        "token_recall": recall,
+        "cita_evidencia": cita_evidencia,
+    }
+
+
+# =============================================================================
+# UTILIDADES PARA RESUMIR
+# =============================================================================
+
+def media(valores: list[float | int | None]) -> float | None:
+    limpios = [v for v in valores if v is not None]
+    return float(np.mean(limpios)) if limpios else None
+
+
+def formatear(valor: float | None, decimales: int = 3) -> str:
+    return "-" if valor is None else f"{valor:.{decimales}f}"
