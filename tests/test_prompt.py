@@ -16,6 +16,7 @@ sys.path.insert(0, str(RAIZ / "src"))
 from generacion.prompt import (  # noqa: E402
     FRASE_ABSTENCION,
     construir_prompt,
+    construir_prompt_fuente,
     es_abstencion,
     extraer_citas,
     validar_citas,
@@ -26,6 +27,8 @@ CHUNK_GUION = {"chunk_id": "hp1:script:sc057:c001", "text": "HAGRID: Happy Birth
 
 
 class TestPrompt(unittest.TestCase):
+    """construir_prompt: estrategia "una_llamada" (la original)."""
+
     def test_incluye_ids_textos_y_pregunta(self):
         prompt = construir_prompt("What does Hagrid give Harry?", [CHUNK_LIBRO], [CHUNK_GUION])
         for esperado in (
@@ -71,6 +74,8 @@ class TestPrompt(unittest.TestCase):
 
 
 class TestCitas(unittest.TestCase):
+    """Revisión de la respuesta: común a las dos estrategias."""
+
     def test_extrae_sin_repetir_y_en_orden(self):
         respuesta = (
             "A cake [hp1:book:ch04:c003] and an owl [hp1:script:sc057:c001]. "
@@ -97,6 +102,41 @@ class TestCitas(unittest.TestCase):
         self.assertTrue(es_abstencion("The context does not contain the answer."))
         self.assertTrue(es_abstencion("the context DOES NOT contain the answer."))
         self.assertFalse(es_abstencion("A cake [hp1:book:ch04:c003]."))
+
+
+class TestPromptFuente(unittest.TestCase):
+    """construir_prompt_fuente: estrategia "por_fuente" (la nueva)."""
+
+    def test_solo_lleva_los_pasajes_de_su_fuente(self):
+        usuario = construir_prompt_fuente("What does Hagrid give Harry?", "book", [CHUNK_LIBRO]).usuario
+        self.assertIn("=== BOOK passages ===", usuario)
+        self.assertIn("[hp1:book:ch04:c003]", usuario)
+        self.assertNotIn("SCRIPT", usuario)
+        self.assertIn("Question: What does Hagrid give Harry?", usuario)
+        self.assertTrue(usuario.endswith("Answer:"))
+
+    def test_mismas_reglas_que_la_estrategia_original(self):
+        original = construir_prompt("q", [], []).sistema
+        for fuente in ("book", "script"):
+            sistema = construir_prompt_fuente("q", fuente, []).sistema
+            for regla in (
+                "Do not use outside knowledge",
+                "explicitly contains the specific fact",
+                "Do not stop at the first answer",
+                FRASE_ABSTENCION,
+            ):
+                with self.subTest(fuente=fuente, regla=regla):
+                    self.assertIn(regla, sistema)
+                    self.assertIn(regla, original)
+
+    def test_no_lleva_la_regla_de_comparar_fuentes(self):
+        self.assertNotIn("In the book:", construir_prompt_fuente("q", "book", []).sistema)
+
+    def test_el_ejemplo_es_de_su_fuente_y_sus_ids_no_existen(self):
+        libro = construir_prompt_fuente("q", "book", []).sistema
+        guion = construir_prompt_fuente("q", "script", []).sistema
+        self.assertEqual(extraer_citas(libro), ["hp1:book:ch99:c99"])
+        self.assertEqual(extraer_citas(guion), ["hp1:script:sc999:c99"])
 
 
 if __name__ == "__main__":
