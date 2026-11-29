@@ -114,6 +114,7 @@ class TestPromptFuente(unittest.TestCase):
         self.assertIn("[hp1:book:ch04:c003]", usuario)
         self.assertNotIn("SCRIPT", usuario)
         self.assertIn("Question: What does Hagrid give Harry?", usuario)
+        self.assertIn("answer only the BOOK part", usuario)
         self.assertTrue(usuario.endswith("Answer:"))
 
     def test_mismas_reglas_que_la_estrategia_original(self):
@@ -165,7 +166,7 @@ class TestPromptConclusion(unittest.TestCase):
     def test_reglas_de_no_aparece_y_de_abstencion(self):
         sistema = construir_prompt_conclusion("q", "a", "b").sistema
         for frase in (
-            "does not appear in the retrieved book (or script) passages",  # regla 4
+            "say that the other answer does not mention it",  # regla 4
             f'If one answer is "{FRASE_ABSTENCION}"',  # regla 5
             f'If both answers are "{FRASE_ABSTENCION}", reply exactly',  # regla 6
             "Answer: Only the book answers:",  # ejemplo 2

@@ -141,10 +141,6 @@ def construir_prompt(
 # Las reglas 1-4 son las MISMAS que en PROMPT_SISTEMA, palabra por palabra: así la única
 # diferencia entre las dos estrategias es que el modelo vea una fuente o las dos. No lleva
 # la regla 5 de PROMPT_SISTEMA (cuándo comparar libro y guion) porque aquí solo hay una fuente.
-# - Regla 5 (solo existe aquí): la llamada recibe la pregunta original, que puede comparar
-#   libro y guion, pero solo ve una fuente. Corrige un fallo visto al probar: con
-#   "How is the Put-Outer introduced in the book versus the film script?" la llamada del
-#   guion se abstenía teniendo el pasaje que lo responde.
 # Los huecos {…} se rellenan en construir_prompt_fuente.
 PROMPT_FUENTE = """You answer questions about "Harry Potter and the Philosopher's Stone" \
 using ONLY the {nombre} passages provided by the user.
@@ -161,9 +157,7 @@ include each of them. But include only what a passage explicitly presents as an 
 leave out things that are merely mentioned, used or loosely related.
 4. If the passages do not contain the answer, reply exactly: "{abstencion}" \
 Do not guess.
-5. The question may mention or compare the book and the film. Answer only with what \
-these passages say. Do not reply "{abstencion}" just because the other source is not here.
-6. Be concise: 1-4 sentences.
+5. Be concise: 1-4 sentences.
 
 Example (invented, only to show the format):
 === {etiqueta} passages ===
@@ -201,11 +195,17 @@ def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]) -> P
     sistema = PROMPT_FUENTE.format(
         etiqueta=etiqueta, abstencion=FRASE_ABSTENCION, **EJEMPLO_FUENTE[fuente]
     )
+    # La llamada recibe la pregunta original, que puede comparar libro y guion, pero solo ve
+    # una fuente. Al probar, con "...in the book versus the film script?" la llamada del guion
+    # se abstenía teniendo el pasaje que lo responde (sin "book versus" sí respondía), y una
+    # regla en el mensaje de sistema no lo arregló. Por eso va aquí, justo antes de "Answer:".
     return Prompt(
         sistema=sistema,
         usuario=(
             f"Context:\n\n{formatear_bloque(etiqueta, chunks)}\n\n"
-            f"Question: {pregunta.strip()}\n\n{RECORDATORIO}\n\nAnswer:"
+            f"Question: {pregunta.strip()}\n\n{RECORDATORIO}\n"
+            f"These are only the {etiqueta} passages; the other source is answered separately. "
+            f"If the question asks about both, answer only the {etiqueta} part.\n\nAnswer:"
         ),
     )
 
@@ -215,8 +215,10 @@ def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]) -> P
 # frases cortas, así es más difícil que mezcle fuentes o invente.
 # - Regla 2: cada dato dice de dónde sale (en las dos, solo en el libro o solo en el guion)
 #   y conserva sus citas, que además indican la fuente (:book: o :script:).
-# - Regla 4: corrige un fallo visto al probar: decir que el libro "no menciona" algo que sí
-#   está en el libro, solo porque la respuesta del libro no lo incluía.
+# - Regla 4: habla solo de lo que esta llamada ve (las dos respuestas), no de los pasajes, que
+#   no ve. Al probar, decía que un detalle "no aparece en los pasajes recuperados" del guion
+#   (la tarta) o del libro (el clic del Put-Outer) cuando sí estaba en ellos: solo faltaba en
+#   la respuesta de esa fuente.
 # - Regla 5: cuando una fuente no encontró la respuesta (su llamada devolvió la frase de
 #   abstención), es esta llamada la que lo dice. El ejemplo 2 enseña ese caso.
 # - Regla 6: cuando NINGUNA la encontró, esta llamada tiene que abstenerse por sí misma, sin
@@ -235,9 +237,9 @@ Rules:
 2. For each fact, say whether it is in both answers, only in the book answer or only in the \
 script answer, and keep its citations in square brackets exactly as they appear.
 3. If both answers say the same thing, say so. Do not invent differences.
-4. If one answer gives a detail that the other does not mention, say that it does not \
-appear in the retrieved book (or script) passages. Do not say that the book or the script \
-does not contain it: only some passages were retrieved.
+4. If one answer gives a detail that the other answer does not mention, say that the other \
+answer does not mention it. Do not say that the book or the script, or their passages, do \
+not contain it: you only see the two answers.
 5. If one answer is "{FRASE_ABSTENCION}", that source did not find the answer: start \
 with "Only the book (or script) answers:", give that answer, and say that it does not \
 appear in the retrieved script (or book) passages.
@@ -252,7 +254,7 @@ SCRIPT answer: Anna gives Tom a red scarf [hp1:script:sc999:c99].
 
 Answer: In both the book and the script, Anna gives Tom a red scarf [hp1:book:ch99:c99] \
 [hp1:script:sc999:c99]. The book also says that it has her name on it [hp1:book:ch99:c99]; \
-this does not appear in the retrieved script passages.
+the script answer does not mention this.
 
 Example 2 (invented, only to show the format):
 Question: What does Tom eat?
