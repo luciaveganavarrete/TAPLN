@@ -13,9 +13,10 @@ una, hasta que escribes "salir" (o pulsas Ctrl+D). El modelo de embeddings y los
 cargan una sola vez, así que las preguntas siguientes son más rápidas. --contextos y
 --guardar valen también en ese modo.
 
-Cada pregunta hace UNA llamada al modelo (salvo que la respuesta esté en la caché) y carga
-el modelo de embeddings para la consulta, así que los primeros segundos son de carga.
-El modelo se elige en src/config/generacion.toml.
+Cada pregunta hace una llamada al modelo, o tres con [estrategia] modo = "por_fuente" (salvo
+que las respuestas estén en la caché), y carga el modelo de embeddings para la consulta, así
+que los primeros segundos son de carga. Con "por_fuente" se enseña también lo que respondió
+cada fuente antes de compararlas. El modelo se elige en src/config/generacion.toml.
 
 REFORMULACIÓN (opcional, ver doc/reformulacion.md)
     --reformular        fuerza la capa de reformulación aunque [reformulacion] activa = false
@@ -78,6 +79,11 @@ def imprimir(resultado: dict, mostrar_contextos: bool) -> None:
 
     print(resultado["answer"])
     print()
+    if resultado["strategy"] == "por_fuente":
+        # Lo que respondió cada llamada por fuente, antes de que la llamada 3 lo compare.
+        print(f"Respuesta del libro: {resultado['book_answer']}")
+        print(f"Respuesta del guion: {resultado['script_answer']}")
+        print()
     if resultado.get("rewrite"):
         reformulacion = resultado["rewrite"]
         print(f"Consulta usada para buscar: {resultado['retrieval_query']}")
