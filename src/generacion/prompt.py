@@ -141,6 +141,10 @@ def construir_prompt(
 # Las reglas 1-4 son las MISMAS que en PROMPT_SISTEMA, palabra por palabra: así la única
 # diferencia entre las dos estrategias es que el modelo vea una fuente o las dos. No lleva
 # la regla 5 de PROMPT_SISTEMA (cuándo comparar libro y guion) porque aquí solo hay una fuente.
+# - Regla 5 (solo existe aquí): la llamada recibe la pregunta original, que puede comparar
+#   libro y guion, pero solo ve una fuente. Corrige un fallo visto al probar: con
+#   "How is the Put-Outer introduced in the book versus the film script?" la llamada del
+#   guion se abstenía teniendo el pasaje que lo responde.
 # Los huecos {…} se rellenan en construir_prompt_fuente.
 PROMPT_FUENTE = """You answer questions about "Harry Potter and the Philosopher's Stone" \
 using ONLY the {nombre} passages provided by the user.
@@ -157,30 +161,34 @@ include each of them. But include only what a passage explicitly presents as an 
 leave out things that are merely mentioned, used or loosely related.
 4. If the passages do not contain the answer, reply exactly: "{abstencion}" \
 Do not guess.
-5. Be concise: 1-4 sentences.
+5. The question may mention or compare the book and the film. Answer only with what \
+these passages say. Do not reply "{abstencion}" just because the other source is not here.
+6. Be concise: 1-4 sentences.
 
 Example (invented, only to show the format):
 === {etiqueta} passages ===
-[{id}]
-{texto}
+{pasajes}
 
 Question: What does Anna give Tom?
-Answer: Anna gives Tom {respuesta} [{id}]."""
+Answer: Anna gives Tom {respuesta}."""
 
-# Para cada fuente, su mitad del ejemplo de PROMPT_SISTEMA (los ids no existen en el corpus:
-# si el modelo los copia, validar_citas los marca como inventados).
+# El ejemplo de cada fuente tiene dos pasajes y dos respuestas, como el de PROMPT_SISTEMA,
+# para enseñar la regla 3 (no quedarse en la primera respuesta). Con un solo pasaje, al
+# probar, la llamada se quedaba en un regalo (el búho) y se dejaba la tarta.
+# Los ids no existen en el corpus: si el modelo los copia, validar_citas los marca como
+# inventados.
 EJEMPLO_FUENTE = {
     "book": {
         "nombre": "BOOK (the novel)",
-        "id": "hp1:book:ch99:c99",
-        "texto": "Anna gave Tom a red scarf.",
-        "respuesta": "a red scarf",
+        "pasajes": "[hp1:book:ch99:c98]\nAnna gave Tom a red scarf.\n\n"
+                   "[hp1:book:ch99:c99]\nLater, Anna gave Tom a book.",
+        "respuesta": "a red scarf [hp1:book:ch99:c98] and a book [hp1:book:ch99:c99]",
     },
     "script": {
         "nombre": "SCRIPT (the film's shooting script)",
-        "id": "hp1:script:sc999:c99",
-        "texto": "ANNA hands Tom a blue hat. ANNA: And this is for your trip.",
-        "respuesta": "a blue hat",
+        "pasajes": "[hp1:script:sc999:c98]\nANNA hands Tom a blue hat.\n\n"
+                   "[hp1:script:sc999:c99]\nANNA gives Tom a map. ANNA: And this is for your trip.",
+        "respuesta": "a blue hat [hp1:script:sc999:c98] and a map [hp1:script:sc999:c99]",
     },
 }
 

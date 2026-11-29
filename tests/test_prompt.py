@@ -136,8 +136,8 @@ class TestPromptFuente(unittest.TestCase):
     def test_el_ejemplo_es_de_su_fuente_y_sus_ids_no_existen(self):
         libro = construir_prompt_fuente("q", "book", []).sistema
         guion = construir_prompt_fuente("q", "script", []).sistema
-        self.assertEqual(extraer_citas(libro), ["hp1:book:ch99:c99"])
-        self.assertEqual(extraer_citas(guion), ["hp1:script:sc999:c99"])
+        self.assertEqual(extraer_citas(libro), ["hp1:book:ch99:c98", "hp1:book:ch99:c99"])
+        self.assertEqual(extraer_citas(guion), ["hp1:script:sc999:c98", "hp1:script:sc999:c99"])
 
 
 class TestPromptConclusion(unittest.TestCase):
