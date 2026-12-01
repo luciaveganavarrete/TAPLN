@@ -81,8 +81,11 @@ def imprimir(resultado: dict, mostrar_contextos: bool) -> None:
     print()
     if resultado["strategy"] == "por_fuente":
         # Lo que respondió cada llamada por fuente, antes de que la llamada 3 lo compare.
-        print(f"Respuesta del libro: {resultado['book_answer']}")
-        print(f"Respuesta del guion: {resultado['script_answer']}")
+        # Solo las fuentes que se llamaron (con un filtro de capítulo o escena, una).
+        if resultado["book_answer"] is not None:
+            print(f"Respuesta del libro: {resultado['book_answer']}")
+        if resultado["script_answer"] is not None:
+            print(f"Respuesta del guion: {resultado['script_answer']}")
         print()
     if resultado["filters"]:
         print(f"Filtro de búsqueda: {', '.join(resultado['filters'])}")

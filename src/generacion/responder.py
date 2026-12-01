@@ -16,6 +16,9 @@ FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, cita
                         guion (llamada 2). construir_prompt_conclusion las compara SIEMPRE
                         (llamada 3), también cuando una o las dos no encontraron la respuesta:
                         es el LLM quien lo dice o quien se abstiene.
+                        Excepción: si un filtro de capítulo (solo libro) o de escena (solo
+                        guion) deja una sola fuente, solo se hace su llamada y su respuesta
+                        es la final: la pregunta no pide comparar.
     4. prompt.validar_citas separa las citas válidas de las inventadas, sobre la respuesta
        final (la que ve el usuario).
 
@@ -27,9 +30,9 @@ SALIDA (dict, serializable a JSON; las claves van en inglés porque es el contra
     (detalle de la reformulación, o None si no se reformuló)
     filters (prefijos de capítulo o escena con los que se filtró la búsqueda; [] si ninguno)
     strategy ("una_llamada" o "por_fuente") y book_answer / script_answer (lo que respondió
-    cada llamada por fuente; None en "una_llamada").
-    En "por_fuente": abstained es True solo si se abstienen las TRES llamadas, y
-    prompt_tokens es el mayor de las tres (el que puede no caber en num_ctx).
+    cada llamada por fuente; None en "una_llamada" y en la fuente que no se llamó).
+    En "por_fuente": abstained es True solo si se abstienen TODAS las llamadas, y
+    prompt_tokens es el mayor de ellas (el que puede no caber en num_ctx).
 
 PARA EVALUAR MUCHAS PREGUNTAS: crear UN Respondedor y llamar a .responder() en el bucle.
 La función answer() de abajo crea un Respondedor nuevo en cada llamada (más lento).
@@ -151,11 +154,15 @@ class Respondedor:
             pregunta_prompt = reformulacion.reformulada
 
         if self.modo == "por_fuente":
+            # Las fuentes que pide la pregunta: con un filtro de capítulo solo el libro, con
+            # uno de escena solo el guion ("hp1:book:ch01" -> "book"); sin filtro, las dos.
+            fuentes = {prefijo.split(":")[1] for prefijo in prefijos} or {"book", "script"}
+            chunks = {"book": chunks_book, "script": chunks_script}
             texto, por_fuente, llamadas = self._generar_por_fuente(
-                pregunta_prompt, chunks_book, chunks_script
+                pregunta_prompt, {fuente: chunks[fuente] for fuente in chunks if fuente in fuentes}
             )
-            # Se abstiene si se abstienen las tres; si la 3 se inventa algo, no cuenta.
-            abstuvo = all(es_abstencion(t) for t in (por_fuente["book"], por_fuente["script"], texto))
+            # Se abstiene si se abstienen todas; si la 3 se inventa algo, no cuenta.
+            abstuvo = all(es_abstencion(t) for t in (*por_fuente.values(), texto))
         else:  # "una_llamada": la original, sin cambios
             prompt = construir_prompt(pregunta_prompt, chunks_book, chunks_script)
             llamadas = [generar(prompt.sistema, prompt.usuario, self.config)]
@@ -186,19 +193,25 @@ class Respondedor:
         }
 
     def _generar_por_fuente(
-        self, pregunta: str, chunks_book: list[dict], chunks_script: list[dict]
+        self, pregunta: str, chunks_por_fuente: dict[str, list[dict]]
     ) -> tuple[str, dict[str, str], list[RespuestaLLM]]:
-        """Estrategia "por_fuente". Devuelve (respuesta final, {fuente: lo que respondió su
-        llamada}, llamadas hechas al LLM)."""
+        """Estrategia "por_fuente". `chunks_por_fuente` lleva las fuentes que pide la
+        pregunta. Devuelve (respuesta final, {fuente: lo que respondió su llamada}, llamadas
+        hechas al LLM)."""
         llamadas: list[RespuestaLLM] = []
         por_fuente: dict[str, str] = {}
 
-        # Llamadas 1 y 2: cada una ve SOLO los pasajes de su fuente.
-        for fuente, chunks in (("book", chunks_book), ("script", chunks_script)):
+        # Llamadas 1 y 2 (o solo una): cada una ve SOLO los pasajes de su fuente.
+        for fuente, chunks in chunks_por_fuente.items():
             prompt = construir_prompt_fuente(pregunta, fuente, chunks)
             llamada = generar(prompt.sistema, prompt.usuario, self.config)
             llamadas.append(llamada)
             por_fuente[fuente] = llamada.texto
+
+        # La pregunta solo pide una fuente (filtro de capítulo o escena): no hay nada que
+        # comparar y su respuesta es la final.
+        if len(por_fuente) == 1:
+            return llamada.texto, por_fuente, llamadas
 
         # Llamada 3, siempre: compara las dos respuestas (o se abstiene si no hay ninguna).
         prompt = construir_prompt_conclusion(pregunta, por_fuente["book"], por_fuente["script"])

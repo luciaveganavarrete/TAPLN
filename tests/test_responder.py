@@ -60,13 +60,6 @@ class BuscadorFalso:
         }
 
 
-class BuscadorSoloLibro(BuscadorFalso):
-    """Como si un filtro de capítulo hubiera dejado el guion sin pasajes."""
-
-    def buscar(self, pregunta, **argumentos):
-        return {**super().buscar(pregunta, **argumentos), "script": []}
-
-
 def respuesta(texto: str) -> RespuestaLLM:
     return RespuestaLLM(texto, "modelo-falso", "stop", vacia=not texto)
 
@@ -167,13 +160,15 @@ class TestResponderPorFuente(unittest.TestCase):
         self.respondedor = Respondedor(config, CONFIG_EMBEDDINGS)
         self.respondedor.buscador = BuscadorFalso()
 
-    def _responder(self, *textos_llm: str) -> tuple[dict, list[str]]:
+    def _responder(
+        self, *textos_llm: str, pregunta: str = "What does Hagrid give Harry?"
+    ) -> tuple[dict, list[str]]:
         """Cada texto es lo que devuelve una llamada, en orden: libro, guion y conclusión.
         Devuelve el resultado y el mensaje de usuario que recibió cada llamada."""
         with patch(
             "generacion.responder.generar", side_effect=[respuesta(t) for t in textos_llm]
         ) as generar:
-            resultado = self.respondedor.responder("What does Hagrid give Harry?")
+            resultado = self.respondedor.responder(pregunta)
         mensajes = [llamada.args[1] for llamada in generar.call_args_list]
         self.assertEqual(len(mensajes), len(textos_llm))  # se usaron todas, ni una más
         return resultado, mensajes
@@ -204,12 +199,12 @@ class TestResponderPorFuente(unittest.TestCase):
         self.assertEqual(resultado["answer"], CONCLUSION_SOLO_LIBRO)  # y lo escribe el LLM
         self.assertFalse(resultado["abstained"])
 
-    def test_fuente_sin_pasajes_tambien_llama_al_llm(self):
-        # Como en "una_llamada": el LLM ve el bloque vacío y es él quien se abstiene.
-        self.respondedor.buscador = BuscadorSoloLibro()
-        _, (_, guion, conclusion) = self._responder(LIBRO, FRASE_ABSTENCION, CONCLUSION_SOLO_LIBRO)
-        self.assertIn("=== SCRIPT passages ===\n(no relevant passages found)", guion)
-        self.assertIn(f"SCRIPT answer: {FRASE_ABSTENCION}", conclusion)
+    def test_con_filtro_de_capitulo_solo_se_llama_al_libro(self):
+        # La pregunta solo pide el libro: no hay nada que comparar ni llamada 3.
+        resultado, (libro,) = self._responder(LIBRO, pregunta="In chapter 4, what does Hagrid give?")
+        self.assertEqual(resultado["answer"], LIBRO)
+        self.assertEqual((resultado["book_answer"], resultado["script_answer"]), (LIBRO, None))
+        self.assertIn("=== BOOK passages ===", libro)
 
     def test_si_no_responde_ninguna_la_llamada_3_se_abstiene(self):
         resultado, (_, _, conclusion) = self._responder(
