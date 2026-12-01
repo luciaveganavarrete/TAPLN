@@ -84,9 +84,12 @@ def imprimir(resultado: dict, mostrar_contextos: bool) -> None:
         print(f"Respuesta del libro: {resultado['book_answer']}")
         print(f"Respuesta del guion: {resultado['script_answer']}")
         print()
+    if resultado["filters"]:
+        print(f"Filtro de búsqueda: {', '.join(resultado['filters'])}")
+    if resultado["filters"] or resultado.get("rewrite"):
+        print(f"Consulta usada para buscar: {resultado['retrieval_query']}")
     if resultado.get("rewrite"):
         reformulacion = resultado["rewrite"]
-        print(f"Consulta usada para buscar: {resultado['retrieval_query']}")
         if not reformulacion["usada"]:
             print(
                 "Aviso: la reformulación no sirvió "

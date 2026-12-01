@@ -5,7 +5,8 @@ FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, cita
        (generacion/reformular.py, [reformulacion] de generacion.toml). Con la capa apagada
        este paso no existe y el sistema es el baseline de siempre.
     1. BuscadorHibrido (embeddings/buscar.py) devuelve los mejores chunks del libro y del
-       guion por separado.
+       guion por separado. Si la pregunta ORIGINAL nombra un capítulo o una escena
+       (generacion/filtros.py), solo busca ahí, y ese trozo se quita de la consulta.
     2. Se quedan los `por_source` primeros de cada fuente ([contexto] de generacion.toml) y
        NO el bloque "global": con la fusión global una sola fuente puede ocupar todo el
        contexto, y así el LLM siempre ve las dos y puede responder a las comparativas.
@@ -24,6 +25,7 @@ SALIDA (dict, serializable a JSON; las claves van en inglés porque es el contra
     (los tres últimos: tokens reales que cuenta Ollama y contexto configurado)
     retrieval_query (texto con el que se buscó; = question en el baseline) y rewrite
     (detalle de la reformulación, o None si no se reformuló)
+    filters (prefijos de capítulo o escena con los que se filtró la búsqueda; [] si ninguno)
     strategy ("una_llamada" o "por_fuente") y book_answer / script_answer (lo que respondió
     cada llamada por fuente; None en "una_llamada").
     En "por_fuente": abstained es True solo si se abstienen las TRES llamadas, y
@@ -55,6 +57,7 @@ from generacion.prompt import (  # noqa: E402
     es_abstencion,
     validar_citas,
 )
+from generacion.filtros import extraer_prefijos, quitar_filtros  # noqa: E402
 from generacion.reformular import ParametrosReformulacion, Reformulador  # noqa: E402
 
 CONFIG_EMBEDDINGS_POR_DEFECTO = "src/config/embeddings.toml"
@@ -93,6 +96,8 @@ class Respondedor:
             ruta = seccion.get("config_embeddings", CONFIG_EMBEDDINGS_POR_DEFECTO)
             config_embeddings = cargar_toml(ruta)
         self.buscador = BuscadorHibrido(config_embeddings)
+        # Títulos indexados (embeddings.toml): los filtros llevan un prefijo por título.
+        self.titulos = config_embeddings["titulos"]
 
     @property
     def reformulador(self):
@@ -117,10 +122,19 @@ class Respondedor:
         reformulacion = self.reformulador.reformular(pregunta) if usar_reformulacion else None
         consulta = reformulacion.consulta if reformulacion else pregunta
 
+        # Filtros de capítulo o escena: se leen en la pregunta ORIGINAL (la reformulación
+        # podría cambiarlos) y se quitan de la consulta. Sin filtro, la consulta no cambia.
+        # Si una fuente se queda sin pasajes, su bloque llega vacío al prompt y es el LLM
+        # quien se abstiene, igual en las dos estrategias.
+        prefijos = extraer_prefijos(pregunta, self.titulos)
+        if prefijos:
+            consulta = quitar_filtros(consulta)
+
         bloques = self.buscador.buscar(
             consulta,
             top=self.por_source,
             source="ambos",
+            prefijos=prefijos,
             rerank=self.rerank,
         )
         chunks_book = bloques.get("book", [])
@@ -164,6 +178,7 @@ class Respondedor:
             "empty": not texto.strip(),
             **_resumen_llamadas(llamadas),
             "retrieval_query": consulta,
+            "filters": list(prefijos),
             "rewrite": asdict(reformulacion) if reformulacion else None,
             "strategy": self.modo,
             "book_answer": por_fuente.get("book"),

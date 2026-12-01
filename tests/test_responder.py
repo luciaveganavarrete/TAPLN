@@ -60,6 +60,13 @@ class BuscadorFalso:
         }
 
 
+class BuscadorSoloLibro(BuscadorFalso):
+    """Como si un filtro de capítulo hubiera dejado el guion sin pasajes."""
+
+    def buscar(self, pregunta, **argumentos):
+        return {**super().buscar(pregunta, **argumentos), "script": []}
+
+
 def respuesta(texto: str) -> RespuestaLLM:
     return RespuestaLLM(texto, "modelo-falso", "stop", vacia=not texto)
 
@@ -121,6 +128,23 @@ class TestResponder(unittest.TestCase):
     def test_el_resultado_es_serializable_a_json(self):
         json.dumps(self._responder("Cake [hp1:book:ch04:c003]."))
 
+    def test_sin_filtro_busca_con_la_pregunta_tal_cual(self):
+        resultado = self._responder("A cake [hp1:book:ch04:c003].")
+        consulta, argumentos = self.respondedor.buscador.llamadas[0]
+        self.assertEqual(consulta, "What does Hagrid give Harry?")
+        self.assertEqual(argumentos["prefijos"], ())
+        self.assertEqual(resultado["filters"], [])
+
+    def test_filtro_de_capitulo(self):
+        pregunta = "In chapter 1, where do the Dursleys live?"
+        with patch("generacion.responder.generar", return_value=respuesta(FRASE_ABSTENCION)) as generar:
+            resultado = self.respondedor.responder(pregunta)
+        consulta, argumentos = self.respondedor.buscador.llamadas[0]
+        self.assertEqual(argumentos["prefijos"], ("hp1:book:ch01",))
+        self.assertEqual(consulta, "In , where do the Dursleys live?")  # se busca sin el filtro
+        self.assertEqual(resultado["filters"], ["hp1:book:ch01"])
+        self.assertIn(f"Question: {pregunta}", generar.call_args.args[1])  # el LLM ve la original
+
 
 # Lo que "devuelve el LLM" en cada llamada de los tests de "por_fuente".
 LIBRO = "A cake [hp1:book:ch04:c003]."
@@ -179,6 +203,13 @@ class TestResponderPorFuente(unittest.TestCase):
         self.assertIn(f"SCRIPT answer: {FRASE_ABSTENCION}", conclusion)  # se lo decimos tal cual
         self.assertEqual(resultado["answer"], CONCLUSION_SOLO_LIBRO)  # y lo escribe el LLM
         self.assertFalse(resultado["abstained"])
+
+    def test_fuente_sin_pasajes_tambien_llama_al_llm(self):
+        # Como en "una_llamada": el LLM ve el bloque vacío y es él quien se abstiene.
+        self.respondedor.buscador = BuscadorSoloLibro()
+        _, (_, guion, conclusion) = self._responder(LIBRO, FRASE_ABSTENCION, CONCLUSION_SOLO_LIBRO)
+        self.assertIn("=== SCRIPT passages ===\n(no relevant passages found)", guion)
+        self.assertIn(f"SCRIPT answer: {FRASE_ABSTENCION}", conclusion)
 
     def test_si_no_responde_ninguna_la_llamada_3_se_abstiene(self):
         resultado, (_, _, conclusion) = self._responder(
