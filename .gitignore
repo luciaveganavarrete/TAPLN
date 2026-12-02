@@ -7,7 +7,13 @@
 .env.*
 !.env.example
 
-datos/
+datos/chunks/
+datos/crudo/
+datos/embeddings/
+datos/llm_cache/
+datos/muestras/
+datos/procesado/
+
 
 __pycache__/
 .venv/
