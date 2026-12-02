@@ -35,6 +35,8 @@ personaje = [240, 260]
 transicion_min = 380
 # Hueco vertical (pt) a partir del cual se separan dos bloques del mismo tipo (interlineado ~12)
 salto_bloque = 18
+# Lo que queda por encima de esta altura (pt) es la cabecera de la página (nº de página): se descarta
+margen_superior = 40
 
 [[fuente]]
 titulo = "hp2"
@@ -44,8 +46,42 @@ sangria_parrafo = [90, 100]
 hueco_bloque = 40
 
 [[fuente]]
+titulo = "hp2"
+tipo = "script"
+pdf = "datos/guiones/harry-potter-and-the-chamber-of-secrets-2002.pdf"
+# Mismo maquetado en hp2 y hp3 (Courier 12): escena en x0 68, acción 115, diálogo 187, acotación 245
+# (su 2ª línea, 252), personaje 288. Las transiciones llegan a x0 374-425 ("FADE TO BLACK." a 374).
+# El diálogo llega a 194 en alguna 2ª línea que empieza por comilla.
+numero_escena = [60, 75]
+accion = [110, 120]
+dialogo = [184, 195]
+acotacion = [243, 254]
+personaje = [285, 290]
+transicion_min = 370
+salto_bloque = 18
+# Cabecera de la página (nº de página, título corrido "THE CHAMBER OF SECRETS - Rev. ... 2.") a top ~30
+margen_superior = 40
+
+[[fuente]]
 titulo = "hp3"
 tipo = "book"
 pdf = "datos/libros/3 - Harry Potter and the Prisoner of Azkaban.pdf"
 sangria_parrafo = [90, 100]
 hueco_bloque = 40
+
+[[fuente]]
+titulo = "hp3"
+tipo = "script"
+pdf = "datos/guiones/harry-potter-and-the-prisoner-of-azkaban-2004.pdf"
+# Mismo maquetado en hp2 y hp3 (Courier 12): escena en x0 68, acción 115, diálogo 187, acotación 245
+# (su 2ª línea, 252), personaje 288. Las transiciones llegan a x0 374-425 ("FADE TO BLACK." a 374).
+# El diálogo llega a 194 en alguna 2ª línea que empieza por comilla.
+numero_escena = [60, 75]
+accion = [110, 120]
+dialogo = [184, 195]
+acotacion = [243, 254]
+personaje = [285, 290]
+transicion_min = 370
+salto_bloque = 18
+# Cabecera de la página (nº de página, título corrido "THE CHAMBER OF SECRETS - Rev. ... 2.") a top ~30
+margen_superior = 40

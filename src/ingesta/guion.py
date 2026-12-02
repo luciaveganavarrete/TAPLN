@@ -11,11 +11,15 @@ import re
 from ingesta.utilidades import agrupar_lineas, id_escena, unir_lineas
 
 # Cabecera de escena: "12 INT. HOGWARTS - GREAT HALL - NIGHT 12" (el num se repite a ambos lados)
-_CABECERA = re.compile(r"^(\d+[A-Z]?)\s+((?:INT|EXT)[\./].*?)\s+\1$")
-# Número de página del guion ("12."), que se descarta
-_NUM_PAGINA = re.compile(r"^\d+\.$")
-# Marcas que acompañan al nombre del personaje: fuera de plano (O.S.) y voz en off (V.O.)
-_EXTENSION = re.compile(r"\s*\((?:O\.S\.|V\.O\.)\)")
+# Puede no llevar INT./EXT. ("13B CLOSEUP - HARRY'S TRUNK 13B") ni el num final ("62 INT. CLASSROOM - MORNING")
+_CABECERA = re.compile(r"^(\d+[A-Z]?)\s+(.+?)(?:\s+\1)?$")
+# Marcas de maquetación del guion que no son texto y se descartan:
+#   "(CONTINUED)", "(MORE)", "4 CONTINUED: 4" / "4 CONTINUED: (2) 4"  (continuación entre páginas)
+#   "3 OMITTED 3" y los rangos omitidos "thru thru", "5 5", "& &"
+_RUIDO = re.compile(r"\((?:CONTINUED|MORE)\)|(\d+[A-Z]?)\s+(?:OMITTED|CONTINUED:(?:\s+\(\d+\))?)\s+\1|(\d+[A-Z]?|thru|&)\s+\2")
+# Marcas que acompañan al nombre del personaje: fuera de plano (O.S.), voz en off (V.O.)
+# y continuación del diálogo en otra página (CONT'D)
+_EXTENSION = re.compile(r"\s*\((?:O\.S\.|V\.O\.|CONT'D)\)")
 
 # PARA QUE NO SE REPITAN PERSONAJES EN LOS METADATOS:
 # Puntuación espuria al final del nombre ("HAGRID." -> "HAGRID")
@@ -32,7 +36,6 @@ def _tipo_linea(x0: float, conf: dict) -> str:
 
     # Si no encaja en ningún rango
     # si está muy a la derecha es una transición ("CUT TO:")
-    # o un num de página (extraer_elementos los distingue después)
     # si no es "otro" que extraer_elementos trata como acción para no perder texto
     return "transicion" if x0 >= conf["transicion_min"] else "otro"
 
@@ -77,9 +80,11 @@ def extraer_elementos(paginas: list[dict], conf: dict) -> tuple[list[dict], dict
     for pag in paginas[1:]:
         top_anterior = None # al cambiar de página no se compara con la anterior
         for linea in agrupar_lineas(pag["words"]):
+            # Por encima del margen va la cabecera de la página (nº de página, título corrido): se descarta
+            # Y las marcas de maquetación (CONTINUED, OMITTED...) tampoco son texto
+            if linea["top"] < conf["margen_superior"] or _RUIDO.fullmatch(linea["text"]):
+                continue
             texto, tipo = linea["text"], _tipo_linea(linea["x0"], conf)
-            if tipo == "transicion" and _NUM_PAGINA.match(texto):
-                continue # descartamos si es el numero de pagina
             if tipo == "numero_escena":
                 m = _CABECERA.match(texto)
                 if m: # si coincide con el patrón de cabecera, es una nueva escena
@@ -99,6 +104,11 @@ def extraer_elementos(paginas: list[dict], conf: dict) -> tuple[list[dict], dict
             if tipo == "otro":
                 # Sangría que no encaja en ningún rango se trata como acción para no perder texto
                 est["lineas_otro"].append((pag["page"], texto[:40]))
+                tipo = "accion"
+            # Una acotación empieza por "(" o continúa otra sin cerrar; si no, es texto centrado (un cartel): acción
+            if tipo == "acotacion" and not texto.startswith("(") and not (
+                bloque and bloque["type"] == "acotacion" and not bloque["lineas"][-1].rstrip().endswith(")")
+            ):
                 tipo = "accion"
             # Esta línea continúa el bloque anterior o empieza uno nuevo?
             # - Acción, diálogo y acotación pueden ocupar varias líneas: si la anterior era
