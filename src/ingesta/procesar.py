@@ -48,8 +48,8 @@ def procesar_guion(config: dict, fuente: dict) -> tuple[list[dict], dict]:
     numeros = [numero_escena(u["scene"]) for u in unidades]
     est["escenas"] = len(unidades)
     est["numeracion"] = {"primera": numeros[0], "ultima": numeros[-1]}
-    # Pares (a, b) de escenas seguidas cuyo número no es consecutivo (posible escena perdida)
-    est["saltos_numeracion"] = [(a, b) for a, b in zip(numeros, numeros[1:]) if b != a + 1]
+    # Pares (a, b) de escenas seguidas cuyo número no es consecutivo (posible escena perdida; los pares iguales, 11 y 11B, no cuentan)
+    est["saltos_numeracion"] = [(a, b) for a, b in zip(numeros, numeros[1:]) if b not in (a, a + 1)]
     # Principio del último elemento: comprueba que el guion no se corta antes de tiempo
     est["ultimo_elemento"] = elementos[-1]["text"][:40]
     print(f"{titulo}/script: {len(unidades)} escenas (nº {numeros[0]}-{numeros[-1]}), saltos {est['saltos_numeracion']}")
