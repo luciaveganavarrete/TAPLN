@@ -14,11 +14,13 @@ procesado = "datos/procesado"
 [[fuente]]
 titulo = "hp1"
 tipo = "book"
-pdf = "datos/libros/Harry-Potter-and-The-Sorcerers-Stone.pdf"
-# Fuente del pie de página ("Page N of 226 ... www.passuneb.com"), que se descarta
-fuente_pie = "Segoe"
-# Hueco vertical (pt) entre líneas a partir del cual empieza un párrafo nuevo (interlineado normal ~14-15, párrafo ~29)
-salto_parrafo = 22
+pdf = "datos/libros/1 - Harry Potter and the Sorcerer's Stone.pdf"
+# Rango de x0 (pt) de la primera línea de un párrafo (sangrado 94,5; el resto de líneas, 72).
+# Una línea con x0 > 90 empieza párrafo; con x0 > 100 va centrada (membretes, carteles)
+sangria_parrafo = [90, 100]
+# Hueco vertical (pt) a partir del cual se considera espacio extra del autor (normal 25,5; extra 51):
+# delimita listas, direcciones, firmas, cartas y versos, que se mantienen como una unidad
+hueco_bloque = 40
 
 [[fuente]]
 titulo = "hp1"
@@ -33,3 +35,17 @@ personaje = [240, 260]
 transicion_min = 380
 # Hueco vertical (pt) a partir del cual se separan dos bloques del mismo tipo (interlineado ~12)
 salto_bloque = 18
+
+[[fuente]]
+titulo = "hp2"
+tipo = "book"
+pdf = "datos/libros/2 - Harry Potter and the Chamber of Secrets.pdf"
+sangria_parrafo = [90, 100]
+hueco_bloque = 40
+
+[[fuente]]
+titulo = "hp3"
+tipo = "book"
+pdf = "datos/libros/3 - Harry Potter and the Prisoner of Azkaban.pdf"
+sangria_parrafo = [90, 100]
+hueco_bloque = 40
