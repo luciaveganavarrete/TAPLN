@@ -5,8 +5,8 @@ FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, cita
        (generacion/reformular.py, [reformulacion] de generacion.toml). Con la capa apagada
        este paso no existe y el sistema es el baseline de siempre.
     1. BuscadorHibrido (embeddings/buscar.py) devuelve los mejores chunks del libro y del
-       guion por separado. Si la pregunta ORIGINAL nombra un capítulo o una escena
-       (generacion/filtros.py), solo busca ahí, y ese trozo se quita de la consulta.
+       guion por separado. Si la pregunta ORIGINAL nombra un título, un capítulo o una
+       escena (generacion/filtros.py), solo busca ahí, y el capítulo o la escena se quitan de la consulta.
     2. Se quedan los `por_source` primeros de cada fuente ([contexto] de generacion.toml) y
        NO el bloque "global": con la fusión global una sola fuente puede ocupar todo el
        contexto, y así el LLM siempre ve las dos y puede responder a las comparativas.
@@ -28,7 +28,7 @@ SALIDA (dict, serializable a JSON; las claves van en inglés porque es el contra
     (los tres últimos: tokens reales que cuenta Ollama y contexto configurado)
     retrieval_query (texto con el que se buscó; = question en el baseline) y rewrite
     (detalle de la reformulación, o None si no se reformuló)
-    filters (prefijos de capítulo o escena con los que se filtró la búsqueda; [] si ninguno)
+    filters (prefijos de título, capítulo o escena con los que se filtró la búsqueda; [] si ninguno)
     strategy ("una_llamada" o "por_fuente") y book_answer / script_answer (lo que respondió
     cada llamada por fuente; None en "una_llamada" y en la fuente que no se llamó).
     En "por_fuente": abstained es True solo si se abstienen TODAS las llamadas, y
@@ -101,6 +101,11 @@ class Respondedor:
         self.buscador = BuscadorHibrido(config_embeddings)
         # Títulos indexados (embeddings.toml): los filtros llevan un prefijo por título.
         self.titulos = config_embeddings["titulos"]
+        # Formas de nombrar cada título en una pregunta (generacion.toml [titulos]); sin la
+        # sección, la pregunta no filtra por título. Los alias, además, se quitan de la consulta.
+        titulos = config.get("titulos", {})
+        self.nombres_titulos = {t: f.get("nombres", []) + f.get("alias", []) for t, f in titulos.items()}
+        self.alias_titulos = [a for f in titulos.values() for a in f.get("alias", [])]
 
     @property
     def reformulador(self):
@@ -129,9 +134,9 @@ class Respondedor:
         # podría cambiarlos) y se quitan de la consulta. Sin filtro, la consulta no cambia.
         # Si una fuente se queda sin pasajes, su bloque llega vacío al prompt y es el LLM
         # quien se abstiene, igual en las dos estrategias.
-        prefijos = extraer_prefijos(pregunta, self.titulos)
+        prefijos = extraer_prefijos(pregunta, self.titulos, self.nombres_titulos)
         if prefijos:
-            consulta = quitar_filtros(consulta)
+            consulta = quitar_filtros(consulta, self.alias_titulos)
 
         bloques = self.buscador.buscar(
             consulta,
@@ -155,8 +160,9 @@ class Respondedor:
 
         if self.modo == "por_fuente":
             # Las fuentes que pide la pregunta: con un filtro de capítulo solo el libro, con
-            # uno de escena solo el guion ("hp1:book:ch01" -> "book"); sin filtro, las dos.
-            fuentes = {prefijo.split(":")[1] for prefijo in prefijos} or {"book", "script"}
+            # uno de escena solo el guion ("hp1:book:ch01" -> "book"); sin filtro, o con solo
+            # un título ("hp2:"), las dos.
+            fuentes = {p.split(":")[1] for p in prefijos if p.split(":")[1]} or {"book", "script"}
             chunks = {"book": chunks_book, "script": chunks_script}
             texto, por_fuente, llamadas = self._generar_por_fuente(
                 pregunta_prompt, {fuente: chunks[fuente] for fuente in chunks if fuente in fuentes}

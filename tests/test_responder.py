@@ -118,6 +118,25 @@ class TestResponder(unittest.TestCase):
         self.assertEqual(resultado["completion_tokens"], 40)
         self.assertEqual(resultado["num_ctx"], 8192)
 
+    def test_filtro_de_titulo(self):
+        self.respondedor.nombres_titulos = {"hp2": ["second book"]}
+        self.respondedor.alias_titulos = ["second book"]
+        with patch("generacion.responder.generar", return_value=respuesta(FRASE_ABSTENCION)):
+            resultado = self.respondedor.responder("What happens in the second book?")
+        consulta, argumentos = self.respondedor.buscador.llamadas[-1]
+        self.assertEqual(argumentos["prefijos"], ("hp2:",))
+        self.assertEqual(consulta, "What happens in the ?")  # el alias se quita de la búsqueda
+        self.assertEqual(resultado["filters"], ["hp2:"])
+
+    def test_el_nombre_del_titulo_se_queda_en_la_consulta(self):
+        self.respondedor = Respondedor({"contexto": {"por_source": 2}, "titulos": {"hp2": {"nombres": ["chamber of secrets"], "alias": ["hp2"]}}}, CONFIG_EMBEDDINGS)
+        self.respondedor.buscador = BuscadorFalso()
+        with patch("generacion.responder.generar", return_value=respuesta(FRASE_ABSTENCION)):
+            resultado = self.respondedor.responder("What is the Chamber of Secrets?")
+        consulta, argumentos = self.respondedor.buscador.llamadas[-1]
+        self.assertEqual(argumentos["prefijos"], ("hp2:",))
+        self.assertEqual(consulta, "What is the Chamber of Secrets?")
+
     def test_el_resultado_es_serializable_a_json(self):
         json.dumps(self._responder("Cake [hp1:book:ch04:c003]."))
 
@@ -188,6 +207,11 @@ class TestResponderPorFuente(unittest.TestCase):
         self.assertNotIn("BOOK", guion)
         self.assertIn(f"BOOK answer: {LIBRO}", conclusion)
         self.assertIn(f"SCRIPT answer: {GUION}", conclusion)
+
+    def test_con_solo_titulo_se_llama_a_las_dos_fuentes(self):
+        self.respondedor.nombres_titulos = {"hp2": ["second book"]}
+        resultado, mensajes = self._responder(LIBRO, GUION, CONCLUSION, pregunta="What happens in the second book?")
+        self.assertEqual(resultado["filters"], ["hp2:"])  # "hp2:" no es de libro ni de guion: las dos
 
     def test_se_busca_una_sola_vez(self):
         self._responder(LIBRO, GUION, CONCLUSION)

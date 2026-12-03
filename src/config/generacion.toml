@@ -44,6 +44,24 @@ url = "http://localhost:11434"
 # La búsqueda es la misma en las dos: solo cambia cómo se le pregunta al LLM.
 modo = "una_llamada"
 
+# Formas de nombrar cada título en una pregunta (en minúsculas, apóstrofo recto). Si la
+# pregunta nombra alguna, la búsqueda se limita a ese título (generacion/filtros.py).
+# "second book" y "second film" filtran igual: el título entero, libro y guion.
+#   nombres: el título oficial. Se queda en la consulta: también es algo de la historia
+#            ("What is the Chamber of Secrets?")
+#   alias:   formas que solo sirven para filtrar. Se quitan de la consulta de búsqueda
+[titulos.hp1]
+nombres = ["philosopher's stone", "sorcerer's stone"]
+alias = ["hp1", "first book", "first film", "first movie"]
+
+[titulos.hp2]
+nombres = ["chamber of secrets"]
+alias = ["hp2", "second book", "second film", "second movie"]
+
+[titulos.hp3]
+nombres = ["prisoner of azkaban"]
+alias = ["hp3", "third book", "third film", "third movie"]
+
 [contexto]
 # Chunks que se mandan al LLM de CADA fuente (libro y guion), tomados de su propio
 # ranking híbrido. Con 3 son 6 fragmentos de ~300 tokens, unos 2.000 tokens por pregunta.
