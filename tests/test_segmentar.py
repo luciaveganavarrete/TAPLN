@@ -114,6 +114,13 @@ class TestLibro(unittest.TestCase):
             self.assertTrue(any(u["text"] in t for t in textos), u["unit_id"])
         self.assertEqual({i for c in chunks for i in c["unit_ids"]}, {u["unit_id"] for u in uds})
 
+    def test_con_cabecera_el_chunk_entero_respeta_el_maximo(self):
+        cab = lambda contexto: f"[T - BOOK - {contexto}]"  # 6 palabras = 6 tokens
+        uds = [parrafo(1, n, 12) for n in range(1, 31)]
+        uds[5]["text"] = palabras(78, "largo")  # cabe en 80, pero no con la cabecera
+        for c in libro(uds, cabecera=cab):
+            self.assertLessEqual(contar(f"{cab(c['meta']['context'])}\n{c['text']}"), 80, c["chunk_id"])
+
     def test_solape_repite_el_ultimo_parrafo(self):
         chunks = libro([parrafo(1, n, 12) for n in range(1, 31)], solape=12)
         self.assertEqual(chunks[0]["meta"]["overlap_tokens"], 0)

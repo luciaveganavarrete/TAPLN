@@ -74,6 +74,11 @@ def _estadisticas(chunks: list[dict], parametros: dict) -> dict:
     return {"parametros": parametros, **por_fuente}
 
 
+def _cabecera(titulo: str, source: str, contexto: str) -> str:
+    """[HP1 - BOOK - Chapter 4: The Keeper of the Keys]"""
+    return f"[{titulo.upper()} - {source.upper()} - {contexto}]"
+
+
 def _cabecera_estructural(chunk: dict, titulo: str) -> str:
     """Cabecera común para que el chunk se entienda sin leer los anteriores.
 
@@ -85,7 +90,7 @@ def _cabecera_estructural(chunk: dict, titulo: str) -> str:
     contexto = chunk["meta"].get("context", "").strip()
     if not contexto or chunk["text"].startswith(contexto):
         return ""
-    return f"[{titulo.upper()} - {chunk['source'].upper()} - {contexto}]"
+    return _cabecera(titulo, chunk["source"], contexto)
 
 
 def _anteponer_cabeceras(chunks: list[dict], titulo: str, contar: Callable[[str], int]) -> None:
@@ -128,6 +133,8 @@ def trocear_titulo(config: dict, titulo: str) -> None:
         solape=libro["solape"], # tokens que se repiten del chunk anterior
         minimo=libro["minimo"], # una cola con menos tokens nuevos se pega al chunk anterior
         contar=contar,
+        # La cabecera que se antepone luego cuenta dentro del máximo
+        cabecera=lambda contexto: _cabecera(titulo, "book", contexto),
     ) + trocear_guion(
         escenas,
         objetivo=guion["objetivo"],
