@@ -79,9 +79,10 @@ def formatear_bloque(titulo: str, chunks: list[dict]) -> str:
 # 2. ESTRATEGIA "una_llamada" (la original): libro y guion en el mismo prompt
 # =============================================================================
 
-PROMPT_SISTEMA = f"""You answer questions about "Harry Potter and the Philosopher's Stone" \
+PROMPT_SISTEMA = f"""You answer questions about the Harry Potter books and films \
 using ONLY the context passages provided by the user. There are two kinds of passages: \
-BOOK (the novel) and SCRIPT (the film's shooting script).
+BOOK (the novel) and SCRIPT (the film's shooting script). Passage ids start with the title \
+code: hp1, hp2 and hp3 are the first, second and third book and film of the series.
 
 Rules:
 1. Use only information found in the passages. Do not use outside knowledge, even if \
@@ -142,8 +143,9 @@ def construir_prompt(
 # diferencia entre las dos estrategias es que el modelo vea una fuente o las dos. No lleva
 # la regla 5 de PROMPT_SISTEMA (cuándo comparar libro y guion) porque aquí solo hay una fuente.
 # Los huecos {…} se rellenan en construir_prompt_fuente.
-PROMPT_FUENTE = """You answer questions about "Harry Potter and the Philosopher's Stone" \
-using ONLY the {nombre} passages provided by the user.
+PROMPT_FUENTE = """You answer questions about the Harry Potter books and films \
+using ONLY the {nombre} passages provided by the user. Passage ids start with the title \
+code: hp1, hp2 and hp3 are the first, second and third book and film of the series.
 
 Rules:
 1. Use only information found in the passages. Do not use outside knowledge, even if \
@@ -225,8 +227,8 @@ def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]) -> P
 #   usar lo que sabe de Harry Potter (no ve pasajes, pero el modelo conoce la saga). El
 #   ejemplo 3 enseña ese caso.
 # Los ejemplos son de Anna y Tom, con ids que no existen.
-PROMPT_CONCLUSION = f"""You compare two answers to the same question about "Harry Potter and \
-the Philosopher's Stone": one written using ONLY passages from the BOOK (the novel) and one \
+PROMPT_CONCLUSION = f"""You compare two answers to the same question about the Harry Potter \
+books and films: one written using ONLY passages from the BOOK (the novel) and one \
 written using ONLY passages from the SCRIPT (the film's shooting script).
 
 Write one short paragraph that compares them: first what both answers have in common, then \

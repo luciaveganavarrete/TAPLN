@@ -56,7 +56,7 @@ from generacion.llm import generar  # noqa: E402
 # =============================================================================
 
 _BASE = """You rewrite user questions so that a search engine can find the right passages in \
-"Harry Potter and the Philosopher's Stone". The passages come from two sources: the NOVEL \
+the Harry Potter books and films. The passages come from two sources: the NOVEL \
 (narrated prose, often using descriptions such as "the giant" or "the boy") and the FILM \
 SHOOTING SCRIPT (scene headings in capitals, dialogue lines that start with the speaker's \
 name). The search engine mixes exact word matching with meaning matching."""
