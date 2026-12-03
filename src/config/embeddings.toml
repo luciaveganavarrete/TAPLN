@@ -1,6 +1,6 @@
 # Títulos cuyos chunks se indexan. Deben existir ya en datos/chunks/
-# (salida de trocear.py). Se ampliará a ["hp1", "hp2", ...] con la saga.
-titulos = ["hp1"]
+# (salida de trocear.py).
+titulos = ["hp1", "hp2", "hp3"]
 
 # Fuentes que se indexan por separado: cada una tiene su vocabulario, su idf,
 # su avgdl y su matriz densa. Se fusionan en la búsqueda con RRF.
