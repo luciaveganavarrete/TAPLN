@@ -139,3 +139,22 @@ Una entrada por decisión o experimento, en orden cronológico. Copiad la planti
   - Con el prompt anterior, el 14B había dado "tarta `[ch04:c003]` y búho `[ch05:c029]`", que es correcto.
   - Observación: de los 8 chunks del guion que llegaron, 3 eran de la misma escena (`sc027:c003`, `c006` y `c007`), un efecto del solape del chunking (mejora 15 de `doc/a-futuro.md`).
 - **Conclusión:** descartado y restaurada la regla anterior. Pedir al modelo que compare fuentes dentro de una sola llamada hace que reparta mal la información aun teniendo toda la evidencia delante: el fallo es de razonamiento entre fuentes, no de recuperación. Queda pendiente probar una llamada por fuente (cada modelo razona con una sola fuente, y la atribución sale correcta por construcción) y reducir el ruido del contexto deduplicando el solape. Es una sola pregunta: hay que confirmarlo con el dev set.
+
+### 2026-12-03 · Ingesta de hp1 (PDF nuevo), hp2 y hp3
+
+- **Fecha:** 2026-12-03
+- **Decisión o experimento:** sustituir el PDF del libro de hp1 por uno de la misma edición que hp2 y hp3, añadir libro y guion de hp2 y hp3, y hacer que el mismo código procese los tres títulos. Las diferencias entre PDFs se expresan solo como parámetros de cada `[[fuente]]` en `ingesta.toml`.
+- **Alternativas consideradas:** ramas por título en el código (`if titulo == "hp2"`), descartadas por el requisito de código único. Para los bloques que no son prosa (listas, cartas, versos), dejar una unidad por línea, descartado porque se querían citar enteros.
+- **Fuente de la idea:** prueba propia sobre los PDFs; no se asume ningún formato que no se haya medido.
+- **Resultado:** libros con 17, 18 y 22 capítulos y 2955, 3186 y 4172 párrafos; guiones con 133, 119 y 140 escenas, y todos los saltos de numeración explicados por marcadores `OMITTED` (ninguna escena perdida). El libro se segmenta por sangría (`x0 > 90`) en vez de por hueco vertical (`salto_parrafo` desaparece: coincidían al 100 %); la cabecera de capítulo se detecta por regex (`Chapter12` en hp3), sin exigir negrita; los bloques no prosa se unen por maquetado (17, 8 y 8); `* * *` se omite. `extract_words` sin atributos de fuente eliminó el 80-90 % de los espacios falsos. En los guiones: `margen_superior`, marcas de maquetación descartadas, `(CONT'D)` fuera de `meta.characters` y escenas con letra.
+- **Conclusión:** funcionó. Limitaciones aceptadas: lista del cap. 4 de hp2 en unas 11 unidades, texto corrupto del propio PDF en hp3 sc117 y un espacio menos en hp1 sc139. Detalle completo, receta para un título nuevo y comprobaciones en `doc/ampliacion-hp2-hp3.md`.
+
+### 2026-12-03 · Consecuencias de ampliar a tres títulos: ids, filtro por título, prompts y chunking
+
+- **Fecha:** 2026-12-03
+- **Decisión o experimento:** resolver lo que la ampliación rompía fuera de la ingesta. (1) 24 ids de libro de hp1 con evidencia en el testset cambiaron de número: se migraron 32 ids en 32 preguntas con un script puntual que comprobaba el texto además del id. (2) Filtro por título en la pregunta (`[titulos]` de `generacion.toml`, con `nombres` y `alias`); los alias se quitan de la consulta y los nombres oficiales no. (3) Prompts sin "Philosopher's Stone". (4) Stopword `cont` en el guion. (5) La cabecera de capítulo pasa a contar dentro de `maximo` al trocear.
+- **Alternativas consideradas:** quitar de la consulta también el nombre oficial del título (descartado: "Chamber of Secrets" es también un lugar, y "What is the Chamber of Secrets?" quedaría vacía); escribir los títulos en los prompts (descartado por ahora, hay que medirlo); dejar `titulos = ["hp1"]` (descartado: se quería la saga indexada).
+- **Fuente de la idea:** consecuencias detectadas al revisar qué dependía de que solo existiera hp1.
+- **Resultado:** el testset sigue siendo de hp1, con 3 preguntas de evidencia no idéntica (q028, q030, q031) a revisar. 11 chunks de libro pasaban de 450 tokens (hasta 467) porque la cabecera se añadía tras el empaquetado; ahora el máximo es 440, 438 y 446, con un 6 % más de chunks. Índices regenerados: libro 1634 chunks y guion 591. 100 tests pasan. No se ha vuelto a ejecutar la evaluación.
+- **Conclusión:** el código y la configuración ya soportan tres títulos. Queda la evaluación: preguntas de hp2 y hp3, resolver cuatro unidades que son evidencia en dev y en test a la vez, y que `comparar_reformulacion.py` use los filtros. Las métricas con el corpus de tres títulos no son comparables con las de solo hp1. Detalle en `doc/ampliacion-hp2-hp3.md`.
+

@@ -22,6 +22,12 @@ Opciones y pros y contras completos en `doc/plan.md`, sección 2. Aquí solo que
 | Parámetros iniciales del chunking | Objetivo ~300 tokens, máximo 450, solape ~50 (libro) o 2 intervenciones (guion) | Punto de partida pequeño para preguntas factuales; las diapositivas dan 512-1024 y ~100 de solape. Se compara en E2/E3. Los tokens son una estimación (palabras x 1,5) hasta decidir B1. |
 | Solape del libro | Párrafos enteros hasta ~50 tokens, tope 2x | Con tope duro de 50 tokens, el 64% de los chunks se quedaban sin solape (el último párrafo suele ser más largo). |
 | Contexto de escena en el guion | La cabecera se repite dentro del `text` de cada trozo | Es lo decidido en A4. B5 añade la cabecera equivalente al libro, donde el texto no la lleva. |
+| Diferencias entre PDFs | Solo como parámetros de cada `[[fuente]]` de `ingesta.toml`, nunca con ramas por título en el código | Un mismo código para todos los títulos; añadir uno es copiar una entrada y comprobar sus estadísticas (`doc/ampliacion-hp2-hp3.md`). |
+| Párrafo nuevo en el libro | Línea con sangría (`x0 > sangria_parrafo[0]`), no hueco vertical | Con los PDFs de la edición nueva los dos criterios coinciden al 100 %, así que el hueco (`salto_parrafo`) sobraba. |
+| Listas, cartas, versos y carteles | Una sola unidad, reconocida por maquetado (líneas centradas o delimitadas por huecos de `hueco_bloque`) | Se citan enteros; una unidad por línea no tiene sentido suelta. |
+| Separador `* * *` | Se omite y se cuenta en las estadísticas | No es texto del libro; solo cierra el párrafo anterior. |
+| Filtro por título en la pregunta | `[titulos.hpN]` en `generacion.toml`: `nombres` (se quedan en la consulta) y `alias` (se quitan) | "Chamber of Secrets" es también un lugar de la historia; "second book" o "hp2" solo sirven para filtrar. |
+| Cabecera de capítulo y `maximo` | La cabecera cuenta como `base` al empaquetar el libro, como la cabecera de escena del guion | Con ella fuera del cálculo, había chunks de hasta 467 tokens con `maximo = 450`. |
 
 ## Bloque B: representación y recuperación
 

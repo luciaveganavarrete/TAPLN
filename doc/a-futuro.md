@@ -17,12 +17,12 @@ Estados: `[ ]` pendiente · `[x]` hecha · `[-]` descartada (decid por qué).
 
 ## Al ampliar la saga (más libros y películas)
 
-### [ ] A. Añadir hp2, hp3... a los índices
+### [x] A. Añadir hp2, hp3... a los índices (hecho el 2026-12-03: ver `doc/ampliacion-hp2-hp3.md`)
 - **Cómo están organizados los índices:** por tipo de texto (`book`, `script`), no por título. `book_*` contendrá los chunks de todos los libros y `script_*` los de todas las películas. El título va dentro del `chunk_id` (`hp1:book:ch03:c004`).
 - **Qué hacer:**
   1. Ampliar `titulos = ["hp1", "hp2", ...]` en `embeddings.toml` (y tener antes sus chunks en `datos/chunks/`).
   2. Regenerar los dos índices: `embeber_bm25.py` y `embeber_denso.py`.
-- **Buscar en un solo título:** `buscar.py ... --titulo hp2`. Filtra por el prefijo del id; no hace falta un índice por título.
+- **Buscar en un solo título:** `buscar.py ... --prefijo hp2:` filtra por el prefijo del id; no hace falta un índice por título. Al responder, el título se lee de la pregunta (`[titulos]` de `generacion.toml`).
 - **Qué cambia al añadir títulos:**
 
   | Índice | Efecto |
@@ -30,7 +30,7 @@ Estados: `[ ]` pendiente · `[x]` hecha · `[-]` descartada (decid por qué).
   | BM25 | La IDF y la longitud media se recalculan sobre todo el corpus. Un nombre raro en hp1 puede dejar de serlo, así que los resultados de hp1 pueden moverse algo. |
   | Denso | Nada: el vector de cada chunk no depende de los demás. |
 
-- **Cómo medirlo:** volver a pasar el dev set de hp1 tras ampliar y comprobar que Recall@k y MRR no empeoran de forma apreciable.
+- **Cómo medirlo:** volver a pasar el dev set de hp1 tras ampliar y comprobar que Recall@k y MRR no empeoran de forma apreciable. **Pendiente**: hay que ejecutarlo; el corpus de tres títulos hace bajar las métricas de hp1 sin que el sistema falle (ver sección 9 de `doc/ampliacion-hp2-hp3.md`).
 
 ### [ ] B. Si algún día se añade un tipo de texto nuevo (p. ej. reseñas)
 - **Qué:** solo aquí hay que tocar código; para más libros y películas no.
