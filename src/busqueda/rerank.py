@@ -24,10 +24,48 @@ USO
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import lru_cache
+
+MODELO_RERANK_POR_DEFECTO = "cross-encoder/ms-marco-MiniLM-L6-v2"
+RERANK_CANDIDATOS_POR_DEFECTO = 20
 
 # (chunk_id, score_rrf, score_rerank, score_final)
 ResultadoOrdenado = tuple[str, float, float, float]
+
+
+@dataclass(frozen=True)
+class ParametrosRerank:
+    """Parámetros resueltos del cross-encoder para una búsqueda."""
+
+    modelo: str
+    candidatos: int
+    batch_size: int
+    max_length: int
+    peso: float
+
+    @classmethod
+    def desde_config(
+        cls,
+        config: dict,
+        *,
+        modelo: str | None = None,
+        candidatos: int | None = None,
+        peso: float | None = None,
+    ) -> "ParametrosRerank":
+        """Combina la configuración y los overrides de la línea de comandos."""
+        seccion = config.get("rerank", {})
+        return cls(
+            modelo=modelo or seccion.get("modelo", MODELO_RERANK_POR_DEFECTO),
+            candidatos=int(
+                candidatos
+                if candidatos is not None
+                else seccion.get("candidatos", RERANK_CANDIDATOS_POR_DEFECTO)
+            ),
+            batch_size=int(seccion.get("batch_size", 16)),
+            max_length=int(seccion.get("max_length", 512)),
+            peso=float(peso if peso is not None else seccion.get("peso", 0.05)),
+        )
 
 
 @lru_cache(maxsize=None)

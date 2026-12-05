@@ -40,34 +40,22 @@ USO (desde la raíz del proyecto)
 from __future__ import annotations
 
 import argparse
-import heapq
-import json
 import re
 import sys
-from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
-
-import numpy as np
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from comun.archivos import cargar_toml, leer_jsonl  # noqa: E402
+from busqueda.indices import IndiceBM25, IndiceDenso  # noqa: E402
+from busqueda.rerank import ParametrosRerank, ordenar, puntuar  # noqa: E402
+from comun.archivos import cargar_toml  # noqa: E402
 from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
-from busqueda.rerank import ordenar, puntuar  # noqa: E402
-from embeddings.embeber_bm25 import (  # noqa: E402
-    leer_vocabulario,
-    similitud,
-    tokenizar,
-    vectorizar_consulta,
-)
+from embeddings.embeber_bm25 import tokenizar  # noqa: E402
 
 
 CANDIDATOS_POR_DEFECTO = 30
 K_RRF_POR_DEFECTO = 60
 MAX_CARACTERES_TROZO = 300
-MODELO_RERANK_POR_DEFECTO = "cross-encoder/ms-marco-MiniLM-L6-v2"
-RERANK_CANDIDATOS_POR_DEFECTO = 20
 
 # Pesos por defecto de cada ranking dentro del RRF (todos iguales). Se usan cuando
 # embeddings.toml no tiene [rrf.pesos]; lo que pongan allí sustituye a estos valores.
@@ -136,68 +124,9 @@ def rrf(
     return sorted(puntos_por_chunk.items(), key=lambda par: (-par[1], par[0]))
 
 
-def ranking_bm25(
-    consulta: str,
-    posicion_termino: dict[str, int],
-    registros_chunk: list[dict],
-    limite: int,
-    source: str,
-) -> list[str]:
-    """Devuelve los `limite` chunks con mayor puntuación BM25.
-
-    Los chunks con puntuación 0 (ningún término de la consulta) se descartan:
-    no son resultados, son relleno.
-    """
-    indices_consulta, pesos_consulta = vectorizar_consulta(consulta, posicion_termino, source)
-    if not indices_consulta:
-        return []
-
-    pares_puntuados = (
-        (
-            similitud(indices_consulta, pesos_consulta, registro["idx"], registro["val"]),
-            registro["chunk_id"],
-        )
-        for registro in registros_chunk
-    )
-    return [
-        chunk_id
-        for puntuacion, chunk_id in heapq.nlargest(limite, pares_puntuados)
-        if puntuacion > 0
-    ]
-
-
-def ranking_denso(
-    vector_consulta: np.ndarray,
-    matriz_densa: np.ndarray,
-    chunk_ids: list[str],
-    limite: int,
-) -> list[str]:
-    """Devuelve los `limite` chunks más cercanos a la consulta.
-
-    Con vectores normalizados, el coseno es un simple producto matriz x vector.
-    """
-    similitudes = matriz_densa @ vector_consulta
-    indices_ordenados = np.argsort(-similitudes)[:limite]
-    return [chunk_ids[indice] for indice in indices_ordenados]
-
-
 def posicion_en_ranking(ranking: list[str], chunk_id: str) -> int | None:
     """Posición (desde 1) de un chunk en un ranking, o None si no aparece."""
     return ranking.index(chunk_id) + 1 if chunk_id in ranking else None
-
-
-def comprobar_huella(source: str, huella_indice: str | None, huella_actual: str) -> None:
-    """Para el programa si el índice no se generó con los chunks actuales."""
-    if huella_indice is None:
-        sys.exit(
-            f"{source}: el índice no tiene huella de chunks (es anterior a esta "
-            "comprobación): regéneralo con embeber_bm25.py y embeber_denso.py"
-        )
-    if huella_indice != huella_actual:
-        sys.exit(
-            f"{source}: los chunks han cambiado desde que se generó el índice: "
-            "regenera con embeber_bm25.py y embeber_denso.py"
-        )
 
 
 def titulo_de_chunk(chunk_id: str) -> str:
@@ -272,194 +201,6 @@ def trozo_relevante(
     )
     inicio_recorte = max(0, posicion_coincidencia - max_chars // 3)
     return trozo[inicio_recorte:inicio_recorte + max_chars].strip()
-
-
-# =============================================================================
-# PARÁMETROS DEL RERANKER
-# =============================================================================
-
-@dataclass(frozen=True)
-class ParametrosRerank:
-    """Parámetros resueltos del cross-encoder para una búsqueda."""
-
-    modelo: str
-    candidatos: int
-    batch_size: int
-    max_length: int
-    peso: float
-
-    @classmethod
-    def desde_config(
-        cls,
-        config: dict,
-        *,
-        modelo: str | None = None,
-        candidatos: int | None = None,
-        peso: float | None = None,
-    ) -> "ParametrosRerank":
-        """Combina la configuración y los overrides de la línea de comandos."""
-        seccion = config.get("rerank", {})
-        return cls(
-            modelo=modelo or seccion.get("modelo", MODELO_RERANK_POR_DEFECTO),
-            candidatos=int(
-                candidatos
-                if candidatos is not None
-                else seccion.get("candidatos", RERANK_CANDIDATOS_POR_DEFECTO)
-            ),
-            batch_size=int(seccion.get("batch_size", 16)),
-            max_length=int(seccion.get("max_length", 512)),
-            peso=float(peso if peso is not None else seccion.get("peso", 0.05)),
-        )
-
-
-# =============================================================================
-# ÍNDICES CARGADOS EN MEMORIA
-# =============================================================================
-
-@dataclass
-class IndiceBM25:
-    """Índice léxico de una única fuente (`book` o `script`)."""
-
-    source: str
-    posicion_termino: dict[str, int]
-    registros_chunk: list[dict]
-
-    @classmethod
-    def cargar(cls, carpeta_embeddings: Path, source: str, huella_actual: str) -> "IndiceBM25":
-        """Carga el vocabulario y los vectores BM25 de una fuente.
-
-        `huella_actual` es la de los chunks de ahora mismo; si no coincide con la del
-        índice, se aborta (ver comprobar_huella).
-        """
-        archivo_vocabulario = carpeta_embeddings / f"{source}_vocabulario.json"
-        archivo_vectores = carpeta_embeddings / f"{source}_vectores.jsonl"
-
-        if not (archivo_vocabulario.exists() and archivo_vectores.exists()):
-            sys.exit(f"{source}: faltan índices BM25: ejecuta antes embeber_bm25.py")
-
-        datos_vocabulario = leer_vocabulario(archivo_vocabulario)
-        comprobar_huella(source, datos_vocabulario.get("huella_chunks"), huella_actual)
-
-        vocabulario = datos_vocabulario["vocabulario"]
-        return cls(
-            source=source,
-            posicion_termino={termino: indice for indice, termino in enumerate(vocabulario)},
-            registros_chunk=leer_jsonl(archivo_vectores),
-        )
-
-    def rankear(self, consulta: str, limite: int, prefijos: tuple[str, ...]) -> list[str]:
-        """Rankea los chunks de esta fuente; con `prefijos`, solo los cuyo id empieza por
-        alguno de ellos (generacion/filtros.py). Con () no se filtra."""
-        registros_filtrados = (
-            self.registros_chunk
-            if not prefijos
-            else [
-                registro
-                for registro in self.registros_chunk
-                if registro["chunk_id"].startswith(prefijos)
-            ]
-        )
-        return ranking_bm25(
-            consulta,
-            self.posicion_termino,
-            registros_filtrados,
-            limite,
-            self.source,
-        )
-
-
-@dataclass
-class IndiceDenso:
-    """Índice semántico de una única fuente (`book` o `script`)."""
-
-    source: str
-    matriz_densa: np.ndarray
-    chunk_ids: list[str]
-    modelo: str
-    prefijo_consulta: str
-
-    @classmethod
-    def cargar(cls, carpeta_embeddings: Path, source: str, huella_actual: str) -> "IndiceDenso":
-        """Carga la matriz densa y sus metadatos (aborta si los chunks han cambiado)."""
-        archivo_matriz = carpeta_embeddings / f"{source}_densos.npy"
-        archivo_metadatos = carpeta_embeddings / f"{source}_densos.json"
-
-        if not (archivo_matriz.exists() and archivo_metadatos.exists()):
-            sys.exit(f"{source}: faltan embeddings densos: ejecuta antes embeber_denso.py")
-
-        metadatos = json.loads(archivo_metadatos.read_text(encoding="utf-8"))
-
-        # El prefijo se lee del PROPIO índice, no del toml: así la consulta siempre usa
-        # el modelo y el prefijo con los que se generó la matriz, aunque el toml cambie.
-        if "prefijo_consulta" not in metadatos:
-            sys.exit(f"{source}: el índice denso es antiguo: regenéralo con embeber_denso.py")
-
-        comprobar_huella(source, metadatos.get("huella_chunks"), huella_actual)
-
-        return cls(
-            source=source,
-            matriz_densa=np.load(archivo_matriz),
-            chunk_ids=metadatos["chunk_ids"],
-            modelo=metadatos["modelo"],
-            prefijo_consulta=metadatos["prefijo_consulta"],
-        )
-
-    def rankear(self, consulta: str, limite: int, prefijos: tuple[str, ...]) -> list[str]:
-        """Rankea los chunks de esta fuente; con `prefijos`, solo los cuyo id empieza por
-        alguno de ellos (generacion/filtros.py). Con () no se filtra."""
-        vector_consulta = _vector_consulta_cacheado(
-            self.modelo,
-            self.prefijo_consulta,
-            consulta,
-        )
-
-        if not prefijos:
-            return ranking_denso(vector_consulta, self.matriz_densa, self.chunk_ids, limite)
-
-        indices_filtrados = [
-            indice
-            for indice, chunk_id in enumerate(self.chunk_ids)
-            if chunk_id.startswith(prefijos)
-        ]
-        chunk_ids_filtrados = [self.chunk_ids[indice] for indice in indices_filtrados]
-        return ranking_denso(
-            vector_consulta,
-            self.matriz_densa[indices_filtrados],
-            chunk_ids_filtrados,
-            limite,
-        )
-
-
-# =============================================================================
-# MODELO DENSO (carga perezosa y cacheada)
-# =============================================================================
-
-@lru_cache(maxsize=None)
-def _cargar_modelo_denso(nombre_modelo: str):
-    """Carga el modelo una sola vez por proceso.
-
-    La importación va aquí dentro para que --modo bm25 no necesite torch.
-    (Para nomic o gte-v1.5 haría falta SentenceTransformer(..., trust_remote_code=True).)
-    """
-    from sentence_transformers import SentenceTransformer
-
-    return SentenceTransformer(nombre_modelo)
-
-
-@lru_cache(maxsize=None)
-def _vector_consulta_cacheado(
-    nombre_modelo: str,
-    prefijo_consulta: str,
-    consulta: str,
-) -> np.ndarray:
-    """Vector de la consulta con el prefijo del modelo.
-
-    Se cachea porque, al buscar en dos fuentes, se pide dos veces el mismo vector.
-    """
-    return _cargar_modelo_denso(nombre_modelo).encode(
-        prefijo_consulta + consulta,
-        normalize_embeddings=True,
-    ).astype(np.float32)
 
 
 # =============================================================================
