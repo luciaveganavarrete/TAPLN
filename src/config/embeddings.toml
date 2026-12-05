@@ -81,6 +81,36 @@ max_length = 512
 # 1 = una opinión más con el mismo peso que un ranking. 0.05 solo inclina.
 peso = 0.05
 
+[reformulacion]
+# Paso OPCIONAL de la búsqueda: un LLM reescribe la pregunta ANTES de buscar, para que BM25
+# y los embeddings densos encuentren mejor los pasajes (busqueda/reformular.py). Solo cambia
+# el texto con el que se busca: el LLM que responde recibe siempre la pregunta original.
+# Explicación completa: doc/reformulacion.md
+#
+# false = BASELINE: el sistema funciona exactamente como sin esta capa.
+# Para comparar no hace falta tocar esto: la evaluación y preguntar.py --comparar la
+# activan por su cuenta; esto decide el comportamiento por defecto.
+activa = false
+
+# "conservadora": solo reescribe (erratas, jerga, pregunta autocontenida), sin añadir datos.
+# "expandida": además añade hasta 6 palabras clave (sinónimos, nombres implícitos...).
+variante = "conservadora"
+
+# "reemplazar": el buscador recibe solo la reformulación.
+# "concatenar": recibe "pregunta original + reformulación" (no pierde ninguna palabra original).
+combinar = "reemplazar"
+
+# Modelo de Ollama que reformula, tal como sale en `ollama list`. Conviene que sea el MISMO
+# que [ollama] modelo de generacion.toml: si son distintos, Ollama tiene que cargar los dos
+# en memoria. Si cambias uno, cambia el otro.
+modelo = "qwen2.5:14b"
+
+# Tope de tokens de la reformulación y de palabras aceptadas. Si el LLM se pasa del tope de
+# palabras (suele significar que está contestando en vez de reformular), se usa la pregunta
+# original y se anota como fallback.
+max_tokens = 96
+max_palabras = 60
+
 # Formas de nombrar cada título en una pregunta (en minúsculas, apóstrofo recto). Si la
 # pregunta nombra alguna, la búsqueda se limita a ese título (busqueda/filtros.py).
 # "second book" y "second film" filtran igual: el título entero, libro y guion.

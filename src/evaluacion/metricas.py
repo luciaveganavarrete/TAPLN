@@ -1,9 +1,8 @@
 """Funciones compartidas por los scripts de evaluación: leer el test set y calcular métricas.
 
-Las usan comparar_reformulacion.py (experimento E16) y evaluar.py. Están aquí, y no en uno
-de esos scripts, para que ningún script tenga que importar de otro.
-
-Son las mismas funciones que había en comparar_reformulacion.py, movidas sin cambios.
+Las usan los scripts de evaluación (evaluar_recuperacion.py y, más adelante,
+evaluar_generacion.py). Están aquí, y no en uno de esos scripts, para que ningún script
+tenga que importar de otro.
 """
 
 import math

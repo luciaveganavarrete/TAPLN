@@ -1,13 +1,11 @@
 """Responder una pregunta con RAG: buscar chunks, montar el prompt, llamar al LLM, validar citas.
 
 FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, citations})
-    0. (OPCIONAL, apagado por defecto) Un LLM reformula la pregunta para el buscador
-       (generacion/reformular.py, [reformulacion] de generacion.toml). Con la capa apagada
-       este paso no existe y el sistema es el baseline de siempre.
     1. BuscadorHibrido.buscar_pregunta (busqueda/buscar.py) devuelve los mejores chunks
-       del libro y del guion por separado. Los filtros de título, capítulo o escena son
-       cosa de la búsqueda: aquí solo se reciben los chunks (y, para la salida, los filtros
-       que se aplicaron).
+       del libro y del guion por separado. La reformulación de la pregunta y los filtros
+       de título, capítulo o escena son cosa de la búsqueda: aquí solo se reciben los
+       chunks (y, para la salida, lo que hizo la búsqueda). El LLM que responde recibe
+       siempre la pregunta original.
     2. Se quedan los `por_source` primeros de cada fuente ([contexto] de generacion.toml):
        el libro y el guion se buscan y se rankean por separado, así que el LLM siempre ve
        las dos y puede responder a las comparativas.
@@ -50,7 +48,7 @@ sys.path.append(str(SRC))
 
 from busqueda.buscar import BuscadorHibrido  # noqa: E402
 from comun.archivos import cargar_toml  # noqa: E402
-from generacion.llm import RespuestaLLM, generar  # noqa: E402
+from comun.llm import RespuestaLLM, generar  # noqa: E402
 from generacion.prompt import (  # noqa: E402
     construir_prompt,
     construir_prompt_conclusion,
@@ -58,7 +56,6 @@ from generacion.prompt import (  # noqa: E402
     es_abstencion,
     validar_citas,
 )
-from generacion.reformular import ParametrosReformulacion, Reformulador  # noqa: E402
 
 CONFIG_EMBEDDINGS_POR_DEFECTO = "src/config/embeddings.toml"
 POR_SOURCE_POR_DEFECTO = 3
@@ -70,21 +67,10 @@ CAMPOS_CONTEXTO = ("chunk_id", "source", "text", "score", "rank_bm25", "rank_den
 class Respondedor:
     """Recuperación + generación con un buscador y una configuración fijos."""
 
-    def __init__(
-        self,
-        config: dict,
-        config_embeddings: dict | None = None,
-        reformulador=None,
-    ):
+    def __init__(self, config: dict, config_embeddings: dict | None = None):
         """`config` es generacion.toml; `config_embeddings` es embeddings.toml ya cargado
-        (si no se pasa, se lee la ruta de [contexto] config_embeddings).
-
-        `reformulador` (opcional) es cualquier objeto con un método `reformular(pregunta)`
-        que devuelva una Reformulacion. Si no se pasa y hace falta, se crea un
-        Reformulador a partir de [reformulacion] la primera vez que se usa."""
+        (si no se pasa, se lee la ruta de [contexto] config_embeddings)."""
         self.config = config
-        self.reformulacion = ParametrosReformulacion.desde_config(config)
-        self._reformulador = reformulador
         seccion = config.get("contexto", {})
         self.por_source = int(seccion.get("por_source", POR_SOURCE_POR_DEFECTO))
         self.rerank = bool(seccion.get("rerank", False))
@@ -97,51 +83,23 @@ class Respondedor:
             config_embeddings = cargar_toml(ruta)
         self.buscador = BuscadorHibrido(config_embeddings)
 
-    @property
-    def reformulador(self):
-        """El reformulador, creado la primera vez que se necesita (así el baseline no
-        construye nada de esto)."""
-        if self._reformulador is None:
-            self._reformulador = Reformulador(self.config)
-        return self._reformulador
-
-    @reformulador.setter
-    def reformulador(self, valor) -> None:
-        self._reformulador = valor
-
     def responder(self, pregunta: str, reformular: bool | None = None) -> dict:
         """Responde una pregunta y devuelve el dict descrito en la cabecera del módulo.
 
-        `reformular`: True/False fuerza usar o no la capa de reformulación; None (por
-        defecto) obedece a [reformulacion] activa. Así un mismo Respondedor sirve para
-        comparar baseline y reformulación sin recargar los índices."""
-        usar_reformulacion = self.reformulacion.activa if reformular is None else reformular
-
-        reformulacion = self.reformulador.reformular(pregunta) if usar_reformulacion else None
-        consulta = reformulacion.consulta if reformulacion else pregunta
-
-        # La búsqueda lee los filtros en la pregunta ORIGINAL y busca con la consulta. Si una
-        # fuente se queda sin pasajes, su bloque llega vacío al prompt y es el LLM quien se
-        # abstiene, igual en las dos estrategias.
-        bloques, prefijos, consulta = self.buscador.buscar_pregunta(
+        `reformular` se pasa tal cual a la búsqueda: None (por defecto) obedece a
+        [reformulacion] activa de embeddings.toml; True/False lo fuerza. Así un mismo
+        Respondedor sirve para comparar con y sin reformulación sin recargar los índices."""
+        # Si una fuente se queda sin pasajes (p. ej. por un filtro de capítulo), su bloque
+        # llega vacío al prompt y es el LLM quien se abstiene, igual en las dos estrategias.
+        busqueda = self.buscador.buscar_pregunta(
             pregunta,
-            consulta,
+            reformular=reformular,
             top=self.por_source,
             source="ambos",
             rerank=self.rerank,
         )
-        chunks_book = bloques.get("book", [])
-        chunks_script = bloques.get("script", [])
-
-        # El generador ve por defecto la pregunta ORIGINAL: así, si la respuesta cambia, es
-        # por los chunks recuperados y no porque el generador lea otra pregunta.
-        pregunta_prompt = pregunta
-        if (
-            reformulacion
-            and reformulacion.usada
-            and self.reformulacion.pregunta_en_prompt == "reformulada"
-        ):
-            pregunta_prompt = reformulacion.reformulada
+        chunks_book = busqueda.bloques.get("book", [])
+        chunks_script = busqueda.bloques.get("script", [])
 
         if self.modo == "por_fuente":
             # Se pregunta a las fuentes que trajeron pasajes: con un filtro de capítulo solo
@@ -150,12 +108,12 @@ class Respondedor:
             chunks = {"book": chunks_book, "script": chunks_script}
             fuentes = {fuente for fuente, lista in chunks.items() if lista} or {"book", "script"}
             texto, por_fuente, llamadas = self._generar_por_fuente(
-                pregunta_prompt, {fuente: chunks[fuente] for fuente in chunks if fuente in fuentes}
+                pregunta, {fuente: chunks[fuente] for fuente in chunks if fuente in fuentes}
             )
             # Se abstiene si se abstienen todas; si la 3 se inventa algo, no cuenta.
             abstuvo = all(es_abstencion(t) for t in (*por_fuente.values(), texto))
         else:  # "una_llamada": la original, sin cambios
-            prompt = construir_prompt(pregunta_prompt, chunks_book, chunks_script)
+            prompt = construir_prompt(pregunta, chunks_book, chunks_script)
             llamadas = [generar(prompt.sistema, prompt.usuario, self.config)]
             texto, por_fuente = llamadas[0].texto, {}
             abstuvo = es_abstencion(texto)
@@ -175,9 +133,9 @@ class Respondedor:
             "abstained": abstuvo,
             "empty": not texto.strip(),
             **_resumen_llamadas(llamadas),
-            "retrieval_query": consulta,
-            "filters": list(prefijos),
-            "rewrite": asdict(reformulacion) if reformulacion else None,
+            "retrieval_query": busqueda.consulta,
+            "filters": list(busqueda.filtros),
+            "rewrite": asdict(busqueda.reformulacion) if busqueda.reformulacion else None,
             "strategy": self.modo,
             "book_answer": por_fuente.get("book"),
             "script_answer": por_fuente.get("script"),

@@ -20,13 +20,20 @@ POR QUÉ RRF Y NO SUMAR PUNTUACIONES
          segundo. El peso de cada ranking está en [rrf.pesos] (todos a 1.0 = RRF clásico).
     Un chunk alto en varios rankings sube; uno que solo destaca en uno queda más abajo.
 
+DOS FORMAS DE BUSCAR
+    buscar_pregunta(pregunta)  la que usa el sistema. Antes de buscar, (1) reformula la
+                               pregunta con un LLM si está activado (reformular.py) y
+                               (2) lee en ella los filtros de título, capítulo o escena
+                               (filtros.py). Devuelve un ResultadoBusqueda.
+    buscar(consulta)           la búsqueda "a mano": la consulta tal cual, sin interpretar.
+
 SALIDA
-    buscar() y buscar_pregunta() devuelven {fuente: [resultado, ...]}: un bloque "book" y
-    otro "script", cada uno con su propio ranking fusionado. Si se pide una sola fuente,
-    solo aparece su bloque.
+    Los chunks van en {fuente: [resultado, ...]}: un bloque "book" y otro "script", cada
+    uno con su propio ranking fusionado. Si se pide una sola fuente, solo aparece su bloque.
 
 CONFIGURACIÓN
-    Todo sale del bloque BÚSQUEDA de embeddings.toml ([rrf], [rerank], [filtros]): el
+    Todo sale del bloque BÚSQUEDA de embeddings.toml ([rrf], [rerank], [filtros],
+    [reformulacion]): el
     código no tiene valores por defecto propios, así que si falta algo se avisa en vez de
     usar en silencio otro valor.
 
@@ -45,12 +52,14 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from busqueda.filtros import extraer_prefijos, quitar_filtros  # noqa: E402
 from busqueda.indices import IndiceBM25, IndiceDenso  # noqa: E402
+from busqueda.reformular import ParametrosReformulacion, Reformulacion, Reformulador  # noqa: E402
 from busqueda.rerank import ParametrosRerank, combinar_con_rrf, puntuar  # noqa: E402
 from comun.archivos import cargar_toml  # noqa: E402
 from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
@@ -202,6 +211,15 @@ def trozo_relevante(
 # ORQUESTACIÓN DE LA BÚSQUEDA
 # =============================================================================
 
+@dataclass
+class ResultadoBusqueda:
+    """Lo que devuelve buscar_pregunta()."""
+
+    bloques: dict[str, list[dict]]  # {fuente: [resultado, ...]}, ver buscar()
+    filtros: tuple[str, ...]  # prefijos de título, capítulo o escena aplicados (() = ninguno)
+    consulta: str  # texto con el que se buscó (sin filtros; reformulado si se reformuló)
+    reformulacion: Reformulacion | None  # detalle de la reformulación, o None si no se hizo
+
 class BuscadorHibrido:
     """Coordina carga de índices, rankings, fusión RRF y reranking opcional."""
 
@@ -220,6 +238,10 @@ class BuscadorHibrido:
         filtros = config.get("filtros", {})
         self.nombres_titulos = {titulo: f.get("nombres", []) for titulo, f in filtros.items()}
         self.alias_titulos = {titulo: f.get("alias", []) for titulo, f in filtros.items()}
+        # [reformulacion] del toml. El reformulador se crea la primera vez que hace falta:
+        # así, sin reformular, no se necesita Ollama.
+        self.parametros_reformulacion = ParametrosReformulacion.desde_config(config)
+        self._reformulador: Reformulador | None = None
 
     def _chunks_fuente(self, fuente: str) -> list[dict]:
         """Chunks de una fuente, leídos de disco una sola vez por buscador.
@@ -331,25 +353,29 @@ class BuscadorHibrido:
     def buscar_pregunta(
         self,
         pregunta: str,
-        consulta: str | None = None,
+        reformular: bool | None = None,
         filtrar: bool = True,
         **opciones,
-    ) -> tuple[dict[str, list[dict]], tuple[str, ...], str]:
-        """Busca para una pregunta, aplicando los filtros que se leen en ella.
+    ) -> ResultadoBusqueda:
+        """Busca para una pregunta: reformula (si toca), aplica sus filtros y busca.
 
-        1. Lee en la PREGUNTA los filtros de título, capítulo o escena (filtros.py).
-        2. Los quita de la consulta: con el filtro puesto, solo serían ruido.
-        3. Llama a buscar() con esos prefijos.
+        1. Si toca, un LLM reescribe la pregunta (reformular.py): esa es la consulta.
+        2. Lee en la pregunta ORIGINAL los filtros de título, capítulo o escena
+           (filtros.py): la reformulación podría cambiarlos.
+        3. Los quita de la consulta: con el filtro puesto, solo serían ruido.
+        4. Llama a buscar() con esos prefijos.
 
-        `consulta` es el texto con el que se busca; por defecto, la propia pregunta. Cambia
-        cuando un LLM reformula la pregunta: los filtros se leen siempre en la pregunta
-        original (la reformulación podría cambiarlos) y se quitan de la consulta reformulada.
+        `reformular`: None (por defecto) hace lo que diga [reformulacion] activa del toml;
+        True/False lo fuerza (para comparar con y sin reformulación).
         `filtrar=False` busca sin filtros (para medir qué aportan). `opciones` son las de
         buscar(): top, modo, rerank...
-
-        Devuelve (bloques, prefijos con los que se filtró, consulta con la que se buscó).
         """
-        consulta = pregunta if consulta is None else consulta
+        usar_reformulacion = (
+            self.parametros_reformulacion.activa if reformular is None else reformular
+        )
+        reformulacion = self._reformular(pregunta) if usar_reformulacion else None
+        consulta = reformulacion.consulta if reformulacion else pregunta
+
         prefijos: tuple[str, ...] = ()
         if filtrar:
             prefijos = extraer_prefijos(
@@ -358,7 +384,14 @@ class BuscadorHibrido:
         if prefijos:
             todos_los_alias = [a for formas in self.alias_titulos.values() for a in formas]
             consulta = quitar_filtros(consulta, todos_los_alias)
-        return self.buscar(consulta, prefijos=prefijos, **opciones), prefijos, consulta
+        bloques = self.buscar(consulta, prefijos=prefijos, **opciones)
+        return ResultadoBusqueda(bloques, prefijos, consulta, reformulacion)
+
+    def _reformular(self, pregunta: str) -> Reformulacion:
+        """Reformula con el LLM; el reformulador se crea la primera vez que se usa."""
+        if self._reformulador is None:
+            self._reformulador = Reformulador(self.parametros_reformulacion)
+        return self._reformulador.reformular(pregunta)
 
     def _resolver_fuentes(self, source: str) -> list[str]:
         """Valida `source` y devuelve las fuentes que hay que consultar."""

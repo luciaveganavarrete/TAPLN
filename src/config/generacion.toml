@@ -56,36 +56,3 @@ rerank = false
 
 # Configuración de la recuperación (índices, k del RRF...).
 config_embeddings = "src/config/embeddings.toml"
-
-[reformulacion]
-# Capa OPCIONAL: un LLM reescribe la pregunta ANTES de buscar, para que BM25 y los
-# embeddings densos encuentren mejor los pasajes (experimento E16 del plan).
-# Explicación completa y cómo medirla: doc/reformulacion.md
-#
-# false = BASELINE: el sistema funciona exactamente como antes de añadir esta capa.
-# Para comparar no hace falta tocar esto: el script de evaluación y --comparar activan
-# la capa por su cuenta; sirve para decidir el comportamiento por defecto de preguntar.py.
-activa = false
-
-# "conservadora": solo reescribe (erratas, jerga, pregunta autocontenida), sin añadir datos.
-# "expandida": además añade hasta 6 palabras clave (sinónimos, nombres implícitos...).
-variante = "conservadora"
-
-# "reemplazar": el buscador recibe solo la reformulación.
-# "concatenar": recibe "pregunta original + reformulación" (no pierde ninguna palabra original).
-combinar = "reemplazar"
-
-# Modelo de Ollama que reformula. "" = el mismo que el generador ([ollama] modelo).
-# Un modelo distinto obliga a Ollama a cargar los dos en memoria; con una sola GPU pequeña,
-# mejor dejarlo vacío.
-modelo = ""
-
-# Tope de tokens de la reformulación y de palabras aceptadas. Si el LLM se pasa del tope de
-# palabras (suele significar que está contestando en vez de reformular), se usa la pregunta
-# original y se anota como fallback.
-max_tokens = 96
-max_palabras = 60
-
-# Qué pregunta ve el LLM GENERADOR: "original" (recomendado para comparar: el único cambio
-# entre baseline y reformulación son los chunks recuperados) o "reformulada".
-pregunta_en_prompt = "original"

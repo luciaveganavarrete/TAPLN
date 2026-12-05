@@ -23,7 +23,9 @@ REFORMULACIÓN (opcional, ver doc/reformulacion.md)
     --sin-reformular    la desactiva aunque activa = true
     --comparar          responde la pregunta dos veces (baseline y con reformulación) y
                         enseña las dos respuestas y qué chunks cambian
-Sin ninguna de las tres, manda [reformulacion] activa de generacion.toml (false por defecto).
+Sin ninguna de las tres, manda [reformulacion] activa de embeddings.toml (false por defecto).
+La reformulación es parte de la búsqueda (busqueda/reformular.py): solo cambia el texto
+con el que se busca; el LLM que responde recibe siempre la pregunta original.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
 
 from comun.archivos import cargar_toml  # noqa: E402
-from generacion.llm import ErrorLLM  # noqa: E402
+from comun.llm import ErrorLLM  # noqa: E402
 from generacion.responder import Respondedor  # noqa: E402
 
 # Lo que se escribe en el modo interactivo para terminar.
@@ -133,7 +135,7 @@ def imprimir_contextos(contextos: list[dict]) -> None:
 
 
 def reformular_segun_args(args: argparse.Namespace) -> bool | None:
-    """True/False si se forzó en la línea de comandos; None = lo que diga generacion.toml."""
+    """True/False si se forzó en la línea de comandos; None = lo que diga embeddings.toml."""
     if args.reformular:
         return True
     if args.sin_reformular:
@@ -219,7 +221,7 @@ def main() -> None:
     parser.add_argument("--guardar", default=None, help="Añade el resultado a este JSONL")
     grupo = parser.add_mutually_exclusive_group()
     grupo.add_argument("--reformular", action="store_true", help="Reformula la pregunta con un LLM antes de buscar")
-    grupo.add_argument("--sin-reformular", action="store_true", help="No reformula (baseline), aunque generacion.toml lo active")
+    grupo.add_argument("--sin-reformular", action="store_true", help="No reformula (baseline), aunque embeddings.toml lo active")
     grupo.add_argument("--comparar", action="store_true", help="Responde con y sin reformulación y compara")
     args = parser.parse_args()
 

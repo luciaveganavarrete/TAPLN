@@ -10,9 +10,13 @@ IDEA
                                                                               |
                           respuesta <-- LLM generador <-- prompt con chunks <-+
 
-    Es una capa OPCIONAL y está apagada por defecto ([reformulacion] activa = false en
-    generacion.toml): con ella apagada el sistema se comporta exactamente como antes
-    (ese es el baseline con el que se compara).
+    Es un paso de la BÚSQUEDA: solo cambia el texto con el que se busca. El LLM que
+    responde recibe siempre la pregunta original. Lo llama BuscadorHibrido.buscar_pregunta
+    (busqueda/buscar.py) y se configura en [reformulacion] de embeddings.toml.
+
+    Es OPCIONAL y está apagada por defecto ([reformulacion] activa = false): con ella
+    apagada el sistema se comporta exactamente como antes (ese es el baseline con el
+    que se compara).
 
 DOS VARIANTES DEL PROMPT (se comparan en el experimento)
     conservadora  Solo reescribe: arregla erratas, expande jerga, deja la pregunta
@@ -33,10 +37,12 @@ SI EL LLM FALLA
     ErrorLLM, para no medir "reformulación" cuando en realidad se midió el baseline.
 
 NOTA SOBRE EL MODELO
-    Por defecto usa el mismo modelo que el generador ([ollama] modelo). Ollama recarga el
-    modelo cada vez que cambia el tamaño de contexto, así que aquí se respeta el num_ctx
-    del generador aunque el prompt sea corto; y al evaluar muchas preguntas se reformulan
-    todas primero y se genera después, para cargar cada modelo una sola vez.
+    El modelo de Ollama se indica en [reformulacion] modelo. Conviene que sea el mismo que
+    el que responde ([ollama] modelo de generacion.toml): si son distintos, Ollama tiene
+    que cargar los dos en memoria. Por lo mismo, el tamaño de contexto es el de llm.py por
+    defecto (8192), igual que el del generador: Ollama recarga el modelo cada vez que
+    cambia. El cliente (comun/llm.py) guarda cada reformulación en la caché de disco, así
+    que repetir una evaluación no vuelve a llamar al LLM.
 """
 
 from __future__ import annotations
@@ -44,12 +50,8 @@ from __future__ import annotations
 import re
 import sys
 from dataclasses import dataclass
-from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent
-sys.path.append(str(SRC))
-
-from generacion.llm import generar  # noqa: E402
+from comun.llm import generar
 
 # =============================================================================
 # PROMPTS
@@ -104,7 +106,6 @@ VARIANTES: dict[str, str] = {
     "expandida": PROMPT_EXPANDIDA,
 }
 FORMAS_COMBINAR = ("reemplazar", "concatenar")
-FORMAS_PREGUNTA_PROMPT = ("original", "reformulada")
 
 
 # =============================================================================
@@ -113,39 +114,32 @@ FORMAS_PREGUNTA_PROMPT = ("original", "reformulada")
 
 @dataclass(frozen=True)
 class ParametrosReformulacion:
-    """Configuración resuelta de [reformulacion] de generacion.toml."""
+    """Configuración resuelta de [reformulacion] de embeddings.toml."""
 
-    activa: bool = False
-    variante: str = "conservadora"
-    combinar: str = "reemplazar"
-    modelo: str = ""  # "" = el mismo que el generador
-    max_tokens: int = 96
-    max_palabras: int = 60
-    pregunta_en_prompt: str = "original"
+    activa: bool
+    variante: str
+    combinar: str
+    modelo: str
+    max_tokens: int
+    max_palabras: int
 
     @classmethod
     def desde_config(cls, config: dict) -> "ParametrosReformulacion":
-        """Lee [reformulacion] (si falta, todo apagado) y falla con un mensaje claro si un
-        valor no es válido: una errata en `variante` no debe pasar en silencio."""
-        seccion = config.get("reformulacion", {})
+        """Lee [reformulacion] y falla con un mensaje claro si un valor no es válido: una
+        errata en `variante` no debe pasar en silencio."""
+        seccion = config["reformulacion"]
         parametros = cls(
-            activa=bool(seccion.get("activa", False)),
-            variante=str(seccion.get("variante", "conservadora")),
-            combinar=str(seccion.get("combinar", "reemplazar")),
-            modelo=str(seccion.get("modelo", "")),
-            max_tokens=int(seccion.get("max_tokens", 96)),
-            max_palabras=int(seccion.get("max_palabras", 60)),
-            pregunta_en_prompt=str(seccion.get("pregunta_en_prompt", "original")),
+            activa=bool(seccion["activa"]),
+            variante=str(seccion["variante"]),
+            combinar=str(seccion["combinar"]),
+            modelo=str(seccion["modelo"]),
+            max_tokens=int(seccion["max_tokens"]),
+            max_palabras=int(seccion["max_palabras"]),
         )
         if parametros.variante not in VARIANTES:
             sys.exit(f"[reformulacion] variante = {parametros.variante!r}: usa {list(VARIANTES)}")
         if parametros.combinar not in FORMAS_COMBINAR:
             sys.exit(f"[reformulacion] combinar = {parametros.combinar!r}: usa {list(FORMAS_COMBINAR)}")
-        if parametros.pregunta_en_prompt not in FORMAS_PREGUNTA_PROMPT:
-            sys.exit(
-                f"[reformulacion] pregunta_en_prompt = {parametros.pregunta_en_prompt!r}: "
-                f"usa {list(FORMAS_PREGUNTA_PROMPT)}"
-            )
         return parametros
 
 
@@ -210,20 +204,16 @@ def combinar_consulta(original: str, reformulada: str, forma: str) -> str:
 class Reformulador:
     """Reformula preguntas con el LLM. Un objeto por configuración."""
 
-    def __init__(self, config: dict):
-        self.parametros = ParametrosReformulacion.desde_config(config)
-        self.config_llm = self._config_para_llm(config, self.parametros)
-        self.sistema = VARIANTES[self.parametros.variante]
-
-    @staticmethod
-    def _config_para_llm(config: dict, parametros: ParametrosReformulacion) -> dict:
-        """generacion.toml con el modelo y max_tokens propios del reformulador. Se mantiene
-        la temperatura (0) y el num_ctx del generador (ver nota del módulo)."""
-        llm = {**config.get("llm", {}), "max_tokens": parametros.max_tokens}
-        ollama = dict(config.get("ollama", {}))
-        if parametros.modelo:
-            ollama["modelo"] = parametros.modelo
-        return {**config, "llm": llm, "ollama": ollama}
+    def __init__(self, parametros: ParametrosReformulacion):
+        self.parametros = parametros
+        # Lo que necesita el cliente de Ollama (comun/llm.py): el modelo y el tope de
+        # tokens. El resto (temperatura 0, num_ctx, caché...) son los valores por defecto
+        # del cliente (ver la nota del módulo).
+        self.config_llm = {
+            "ollama": {"modelo": parametros.modelo},
+            "llm": {"max_tokens": parametros.max_tokens},
+        }
+        self.sistema = VARIANTES[parametros.variante]
 
     def reformular(self, pregunta: str) -> Reformulacion:
         """Reformula una pregunta. Propaga ErrorLLM si el modelo no responde."""
@@ -244,17 +234,3 @@ class Reformulador:
             modelo=respuesta.modelo,
             desde_cache=respuesta.desde_cache,
         )
-
-
-class ReformuladorPrecalculado:
-    """Hace lo mismo que Reformulador pero leyendo las reformulaciones de un diccionario
-    {pregunta: Reformulacion}. Sirve para (1) reutilizar reformulaciones hechas en Colab
-    sin volver a llamar al LLM y (2) probar con reformulaciones escritas a mano."""
-
-    def __init__(self, reformulaciones: dict[str, Reformulacion]):
-        self.reformulaciones = reformulaciones
-
-    def reformular(self, pregunta: str) -> Reformulacion:
-        if pregunta not in self.reformulaciones:
-            raise KeyError(f"No hay reformulación guardada para: {pregunta!r}")
-        return self.reformulaciones[pregunta]
