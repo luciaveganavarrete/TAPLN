@@ -1,0 +1,31 @@
+# Configuración del juez LLM (src/evaluacion/juez.py).
+# El juez evalúa respuestas YA generadas: correctitud (frente a la referencia) y fidelidad
+# (frente a los fragmentos recuperados). Usa el mismo cliente de Ollama y la misma caché que
+# el generador (generacion/llm.py).
+
+[llm]
+# Siempre 0: queremos el veredicto más estable posible.
+temperatura = 0.0
+
+# El juez solo devuelve un JSON corto. 400 deja margen para la justificación.
+max_tokens = 400
+
+# La fidelidad le manda los fragmentos recuperados (con por_source = 8 son 16 chunks, unos
+# 4.500-5.500 tokens) más la respuesta y las instrucciones. 8192 puede quedarse justo y
+# Ollama recortaría el prompt EN SILENCIO: por eso el juez avisa cuando el prompt roza este
+# tope (campo "posible_recorte" del resultado). Subirlo gasta más memoria de la GPU.
+num_ctx = 12288
+
+[ollama]
+# Modelo que juzga. "" = el mismo que genera ([ollama] modelo de generacion.toml).
+# si el juez es el mismo modelo que generó la respuesta, tiende a puntuar mejor sus
+# propias respuestas (autopreferencia, Gu et al. 2025). Si usáis el mismo, dejadlo escrito
+# en el Diario como limitación. Para usar otro, ponedlo aquí con el nombre EXACTO de
+# `ollama list` (y haced `ollama pull` antes).
+modelo = ""
+
+[juez]
+# Cuántas veces se reintenta pedir el JSON si el modelo contesta algo que no se puede leer.
+# El reintento añade al prompt un recordatorio del formato (con el mismo prompt la caché
+# devolvería la misma respuesta mala).
+reintentos_formato = 1
