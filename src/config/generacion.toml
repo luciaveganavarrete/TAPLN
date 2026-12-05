@@ -39,8 +39,9 @@ url = "http://localhost:11434"
 # Cómo se genera la respuesta:
 #   "una_llamada": la original. UNA llamada al LLM con los pasajes del libro y del guion.
 #   "por_fuente":  una llamada con los pasajes del libro, otra con los del guion y una
-#                  tercera que compara las dos respuestas (siempre, también si alguna o
-#                  las dos no encontraron la respuesta).
+#                  tercera que junta las dos respuestas según lo que pida la pregunta:
+#                  las compara si la pregunta compara, da solo una si pregunta por una
+#                  fuente ("In the film, ...") y si no, responde juntando las dos.
 # La búsqueda es la misma en las dos: solo cambia cómo se le pregunta al LLM.
 modo = "una_llamada"
 

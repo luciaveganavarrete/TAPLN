@@ -12,9 +12,12 @@ FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, cita
     3. Se genera la respuesta según [estrategia] modo de generacion.toml:
          "una_llamada"  prompt.construir_prompt con las dos fuentes -> 1 llamada al LLM.
          "por_fuente"   prompt.construir_prompt_fuente con el libro (llamada 1) y con el
-                        guion (llamada 2). construir_prompt_conclusion las compara SIEMPRE
-                        (llamada 3), también cuando una o las dos no encontraron la respuesta:
-                        es el LLM quien lo dice o quien se abstiene.
+                        guion (llamada 2). construir_prompt_conclusion las junta en la
+                        respuesta final (llamada 3) según lo que pida la pregunta, igual que
+                        la regla 5 de "una_llamada": compara si la pregunta compara, da solo
+                        una fuente si pregunta por una, y si no, responde juntando las dos.
+                        También cuando una o las dos no encontraron la respuesta: es el LLM
+                        quien lo dice o quien se abstiene.
                         Excepción: si la búsqueda solo trae pasajes de una fuente (p. ej.,
                         la pregunta pide un capítulo, que solo existe en el libro), solo se
                         hace su llamada y su respuesta es la final: no hay nada que comparar.
@@ -30,8 +33,9 @@ SALIDA (dict, serializable a JSON; las claves van en inglés porque es el contra
     filters (prefijos de título, capítulo o escena con los que se filtró la búsqueda; [] si ninguno)
     strategy ("una_llamada" o "por_fuente") y book_answer / script_answer (lo que respondió
     cada llamada por fuente; None en "una_llamada" y en la fuente que no se llamó).
-    En "por_fuente": abstained es True solo si se abstienen TODAS las llamadas, y
-    prompt_tokens es el mayor de ellas (el que puede no caber en num_ctx).
+    abstained es True si la respuesta final (la que ve el usuario) es la frase de abstención,
+    en las dos estrategias. En "por_fuente", prompt_tokens es el mayor de las llamadas (el
+    que puede no caber en num_ctx).
 
 PARA EVALUAR MUCHAS PREGUNTAS: crear UN Respondedor y llamar a .responder() en el bucle.
 La función answer() de abajo crea un Respondedor nuevo en cada llamada (más lento).
@@ -108,8 +112,11 @@ class Respondedor:
             texto, por_fuente, llamadas = self._generar_por_fuente(
                 pregunta, {fuente: chunks[fuente] for fuente in chunks if fuente in fuentes}
             )
-            # Se abstiene si se abstienen todas; si la 3 se inventa algo, no cuenta.
-            abstuvo = all(es_abstencion(t) for t in (*por_fuente.values(), texto))
+            # Se abstiene si la respuesta final (la que ve el usuario) es la frase de abstención,
+            # igual que en "una_llamada". Si todas las fuentes se abstienen y aun así la llamada
+            # 3 escribe algo, NO es una abstención: es una alucinación, y se ve comparando
+            # book_answer / script_answer con answer.
+            abstuvo = es_abstencion(texto)
         else:  # "una_llamada": la original, sin cambios
             prompt = construir_prompt(pregunta, chunks_book, chunks_script)
             llamadas = [generar(prompt.sistema, prompt.usuario, self.config)]
@@ -155,12 +162,13 @@ class Respondedor:
             llamadas.append(llamada)
             por_fuente[fuente] = llamada.texto
 
-        # La pregunta solo pide una fuente (filtro de capítulo o escena): no hay nada que
-        # comparar y su respuesta es la final.
+        # Solo una fuente trajo pasajes (filtro de capítulo o escena): no hay nada que
+        # juntar y su respuesta es la final.
         if len(por_fuente) == 1:
             return llamada.texto, por_fuente, llamadas
 
-        # Llamada 3, siempre: compara las dos respuestas (o se abstiene si no hay ninguna).
+        # Llamada 3: junta las dos respuestas según lo que pida la pregunta (o se abstiene si
+        # no hay ninguna).
         prompt = construir_prompt_conclusion(pregunta, por_fuente["book"], por_fuente["script"])
         llamada = generar(prompt.sistema, prompt.usuario, self.config)
         llamadas.append(llamada)

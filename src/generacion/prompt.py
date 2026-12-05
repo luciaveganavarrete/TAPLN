@@ -19,10 +19,10 @@ DOS ESTRATEGIAS, UN PROMPT PARA CADA UNA
         Cada llamada ve UNA sola fuente, así que no puede atribuir a una fuente un dato de
         la otra.
         construir_prompt_conclusion(pregunta, respuesta_libro, respuesta_guion) -> llamada 3
-        Compara las dos respuestas en un párrafo (primero lo que tienen en común, después
-        en qué se diferencian) sin ver los pasajes. Se usa SIEMPRE: si una fuente no
-        responde, recibe la frase de abstención y es ella quien dice que no aparece; si no
-        responde ninguna, es ella quien tiene que responder la frase de abstención.
+        Escribe la respuesta final a partir de las dos respuestas, sin ver los pasajes, con
+        el mismo planteamiento que "una_llamada": responde a lo que pide la pregunta y solo
+        compara libro y película si la pregunta los compara. Si no responde ninguna fuente,
+        es ella quien tiene que responder la frase de abstención.
 
     Las dos comparten las reglas 1-4 (las mismas palabras), la forma de presentar los
     pasajes (formatear_bloque), el recordatorio final y la revisión de las citas.
@@ -212,61 +212,60 @@ def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]) -> P
     )
 
 
-# Llamada 3: compara las respuestas de las llamadas 1 y 2 en un párrafo: primero lo que
-# tienen en común y después en qué se diferencian. NO ve los pasajes: solo compara dos
-# frases cortas, así es más difícil que mezcle fuentes o invente.
-# - Regla 2: cada dato dice de dónde sale (en las dos, solo en el libro o solo en el guion)
-#   y conserva sus citas, que además indican la fuente (:book: o :script:).
-# - Regla 4: habla solo de lo que esta llamada ve (las dos respuestas), no de los pasajes, que
-#   no ve. Al probar, decía que un detalle "no aparece en los pasajes recuperados" del guion
-#   (la tarta) o del libro (el clic del Put-Outer) cuando sí estaba en ellos: solo faltaba en
-#   la respuesta de esa fuente.
-# - Regla 5: cuando una fuente no encontró la respuesta (su llamada devolvió la frase de
-#   abstención), es esta llamada la que lo dice. El ejemplo 2 enseña ese caso.
-# - Regla 6: cuando NINGUNA la encontró, esta llamada tiene que abstenerse por sí misma, sin
-#   usar lo que sabe de Harry Potter (no ve pasajes, pero el modelo conoce la saga). El
-#   ejemplo 3 enseña ese caso.
+# Llamada 3: escribe la respuesta final a partir de las respuestas de las llamadas 1 y 2.
+# NO ve los pasajes: solo dos frases cortas, así es más difícil que mezcle fuentes o invente.
+# Está escrita como PROMPT_SISTEMA ("una_llamada"): responder a la pregunta y comparar SOLO si
+# la pregunta compara (su regla 3 es la regla 5 de PROMPT_SISTEMA). Así las dos estrategias
+# responden a lo mismo y B2 las compara en igualdad de condiciones. Antes este prompt era un
+# comparador (empezaba con "You compare two answers", con tres reglas y dos de tres ejemplos
+# de comparación) y comparaba siempre, también con "In the film, ...".
+# - Regla 4: al probar, decía que un detalle "no aparece en los pasajes recuperados" del
+#   guion o del libro cuando sí estaba en ellos: solo faltaba en la respuesta de esa fuente.
+# - Regla 5: cuando NINGUNA fuente encontró la respuesta, esta llamada tiene que abstenerse
+#   por sí misma, sin usar lo que sabe de Harry Potter (no ve pasajes, pero conoce la saga).
 # Los ejemplos son de Anna y Tom, con ids que no existen.
-PROMPT_CONCLUSION = f"""You compare two answers to the same question about the Harry Potter \
-books and films: one written using ONLY passages from the BOOK (the novel) and one \
-written using ONLY passages from the SCRIPT (the film's shooting script).
-
-Write one short paragraph that compares them: first what both answers have in common, then \
-how they differ.
+PROMPT_CONCLUSION = f"""You write the final answer to a question about the Harry Potter books \
+and films. You get two answers to the question: one written using ONLY passages from the \
+BOOK (the novel) and one written using ONLY passages from the SCRIPT (the film's shooting \
+script).
 
 Rules:
-1. Use only the two answers. Do not add facts or citations that are not in them.
-2. For each fact, say whether it is in both answers, only in the book answer or only in the \
-script answer, and keep its citations in square brackets exactly as they appear.
-3. If both answers say the same thing, say so. Do not invent differences.
-4. If one answer gives a detail that the other answer does not mention, say that the other \
-answer does not mention it. Do not say that the book or the script, or their passages, do \
-not contain it: you only see the two answers.
-5. If one answer is "{FRASE_ABSTENCION}", that source did not find the answer: start \
-with "Only the book (or script) answers:", give that answer, and say that it does not \
-appear in the retrieved script (or book) passages.
-6. If both answers are "{FRASE_ABSTENCION}", reply exactly: "{FRASE_ABSTENCION}" \
-Do not use what you know.
-7. Be concise: 1-4 sentences.
+1. Use only the two answers. Do not add facts or citations that are not in them, and keep \
+the citations in square brackets exactly as they appear.
+2. Answer what the question asks. If it asks only about the book, use only the book answer; \
+if it asks only about the film (or script), use only the script answer.
+3. Only if the question explicitly compares the book and the film (or script), say briefly \
+what both answers have in common and how they differ. Otherwise answer directly.
+4. If one answer is "{FRASE_ABSTENCION}", that source did not find the answer: use the \
+other one (in a comparison, say that only that source answers). Never say that the book or \
+the script does not contain something: you only see the two answers.
+5. If both answers are "{FRASE_ABSTENCION}", or the question asks only about a source whose \
+answer is "{FRASE_ABSTENCION}", reply exactly: "{FRASE_ABSTENCION}" Do not use what you know.
+6. Be concise: 1-4 sentences.
 
 Example 1 (invented, only to show the format):
 Question: What does Anna give Tom?
+BOOK answer: Anna gives Tom a red scarf [hp1:book:ch99:c99].
+SCRIPT answer: Anna gives Tom a blue hat [hp1:script:sc999:c99].
+
+Answer: Anna gives Tom a red scarf [hp1:book:ch99:c99] and a blue hat [hp1:script:sc999:c99].
+
+Example 2 (invented, only to show the format):
+Question: In the film, what does Anna give Tom?
+BOOK answer: Anna gives Tom a red scarf [hp1:book:ch99:c99].
+SCRIPT answer: Anna gives Tom a blue hat [hp1:script:sc999:c99].
+
+Answer: Anna gives Tom a blue hat [hp1:script:sc999:c99].
+
+Example 3 (invented, only to show the format):
+Question: What does Anna give Tom in the book compared to the film?
 BOOK answer: Anna gives Tom a red scarf with her name on it [hp1:book:ch99:c99].
 SCRIPT answer: Anna gives Tom a red scarf [hp1:script:sc999:c99].
 
-Answer: In both the book and the script, Anna gives Tom a red scarf [hp1:book:ch99:c99] \
-[hp1:script:sc999:c99]. The book also says that it has her name on it [hp1:book:ch99:c99]; \
-the script answer does not mention this.
+Answer: In both, Anna gives Tom a red scarf [hp1:book:ch99:c99] [hp1:script:sc999:c99]; \
+only the book answer says that it has her name on it [hp1:book:ch99:c99].
 
-Example 2 (invented, only to show the format):
-Question: What does Tom eat?
-BOOK answer: Tom eats an apple [hp1:book:ch99:c99].
-SCRIPT answer: {FRASE_ABSTENCION}
-
-Answer: Only the book answers: Tom eats an apple [hp1:book:ch99:c99]. It does not appear \
-in the retrieved script passages.
-
-Example 3 (invented, only to show the format):
+Example 4 (invented, only to show the format):
 Question: What does Tom drink?
 BOOK answer: {FRASE_ABSTENCION}
 SCRIPT answer: {FRASE_ABSTENCION}
@@ -278,13 +277,17 @@ def construir_prompt_conclusion(pregunta: str, respuesta_libro: str, respuesta_g
     """Prompt de la llamada 3 de "por_fuente": la pregunta y las dos respuestas, sin pasajes.
     Si una fuente no encontró la respuesta, su "respuesta" es la frase de abstención.
     El mensaje del usuario tiene la misma forma que la entrada de los ejemplos y termina en
-    "Answer:", como los demás prompts, para que el modelo escriba solo el párrafo."""
+    "Answer:", como los demás prompts, para que el modelo escriba solo la respuesta. Justo
+    antes lleva un recordatorio corto de la regla 3, como hacen las llamadas 1 y 2: al probar,
+    las reglas puestas solo en el mensaje de sistema no siempre se cumplían."""
     return Prompt(
         sistema=PROMPT_CONCLUSION,
         usuario=(
             f"Question: {pregunta.strip()}\n"
             f"BOOK answer: {respuesta_libro.strip()}\n"
             f"SCRIPT answer: {respuesta_guion.strip()}\n\n"
+            "Remember: answer only what the question asks, and compare the book and the film "
+            "only if the question asks for a comparison.\n\n"
             "Answer:"
         ),
     )
