@@ -4,9 +4,10 @@ FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, cita
     0. (OPCIONAL, apagado por defecto) Un LLM reformula la pregunta para el buscador
        (generacion/reformular.py, [reformulacion] de generacion.toml). Con la capa apagada
        este paso no existe y el sistema es el baseline de siempre.
-    1. BuscadorHibrido (busqueda/buscar.py) devuelve los mejores chunks del libro y del
-       guion por separado. Si la pregunta ORIGINAL nombra un título, un capítulo o una
-       escena (generacion/filtros.py), solo busca ahí, y el capítulo o la escena se quitan de la consulta.
+    1. BuscadorHibrido.buscar_pregunta (busqueda/buscar.py) devuelve los mejores chunks
+       del libro y del guion por separado. Los filtros de título, capítulo o escena son
+       cosa de la búsqueda: aquí solo se reciben los chunks (y, para la salida, los filtros
+       que se aplicaron).
     2. Se quedan los `por_source` primeros de cada fuente ([contexto] de generacion.toml) y
        NO el bloque "global": con la fusión global una sola fuente puede ocupar todo el
        contexto, y así el LLM siempre ve las dos y puede responder a las comparativas.
@@ -16,9 +17,9 @@ FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, cita
                         guion (llamada 2). construir_prompt_conclusion las compara SIEMPRE
                         (llamada 3), también cuando una o las dos no encontraron la respuesta:
                         es el LLM quien lo dice o quien se abstiene.
-                        Excepción: si un filtro de capítulo (solo libro) o de escena (solo
-                        guion) deja una sola fuente, solo se hace su llamada y su respuesta
-                        es la final: la pregunta no pide comparar.
+                        Excepción: si la búsqueda solo trae pasajes de una fuente (p. ej.,
+                        la pregunta pide un capítulo, que solo existe en el libro), solo se
+                        hace su llamada y su respuesta es la final: no hay nada que comparar.
     4. prompt.validar_citas separa las citas válidas de las inventadas, sobre la respuesta
        final (la que ve el usuario).
 
@@ -57,7 +58,6 @@ from generacion.prompt import (  # noqa: E402
     es_abstencion,
     validar_citas,
 )
-from generacion.filtros import extraer_prefijos, quitar_filtros  # noqa: E402
 from generacion.reformular import ParametrosReformulacion, Reformulador  # noqa: E402
 
 CONFIG_EMBEDDINGS_POR_DEFECTO = "src/config/embeddings.toml"
@@ -96,13 +96,6 @@ class Respondedor:
             ruta = seccion.get("config_embeddings", CONFIG_EMBEDDINGS_POR_DEFECTO)
             config_embeddings = cargar_toml(ruta)
         self.buscador = BuscadorHibrido(config_embeddings)
-        # Títulos indexados (embeddings.toml): los filtros llevan un prefijo por título.
-        self.titulos = config_embeddings["titulos"]
-        # Formas de nombrar cada título en una pregunta (generacion.toml [titulos]); sin la
-        # sección, la pregunta no filtra por título. Los alias, además, se quitan de la consulta.
-        titulos = config.get("titulos", {})
-        self.nombres_titulos = {t: f.get("nombres", []) + f.get("alias", []) for t, f in titulos.items()}
-        self.alias_titulos = [a for f in titulos.values() for a in f.get("alias", [])]
 
     @property
     def reformulador(self):
@@ -127,19 +120,14 @@ class Respondedor:
         reformulacion = self.reformulador.reformular(pregunta) if usar_reformulacion else None
         consulta = reformulacion.consulta if reformulacion else pregunta
 
-        # Filtros de capítulo o escena: se leen en la pregunta ORIGINAL (la reformulación
-        # podría cambiarlos) y se quitan de la consulta. Sin filtro, la consulta no cambia.
-        # Si una fuente se queda sin pasajes, su bloque llega vacío al prompt y es el LLM
-        # quien se abstiene, igual en las dos estrategias.
-        prefijos = extraer_prefijos(pregunta, self.titulos, self.nombres_titulos)
-        if prefijos:
-            consulta = quitar_filtros(consulta, self.alias_titulos)
-
-        bloques = self.buscador.buscar(
+        # La búsqueda lee los filtros en la pregunta ORIGINAL y busca con la consulta. Si una
+        # fuente se queda sin pasajes, su bloque llega vacío al prompt y es el LLM quien se
+        # abstiene, igual en las dos estrategias.
+        bloques, prefijos, consulta = self.buscador.buscar_pregunta(
+            pregunta,
             consulta,
             top=self.por_source,
             source="ambos",
-            prefijos=prefijos,
             rerank=self.rerank,
         )
         chunks_book = bloques.get("book", [])
@@ -156,11 +144,11 @@ class Respondedor:
             pregunta_prompt = reformulacion.reformulada
 
         if self.modo == "por_fuente":
-            # Las fuentes que pide la pregunta: con un filtro de capítulo solo el libro, con
-            # uno de escena solo el guion ("hp1:book:ch01" -> "book"); sin filtro, o con solo
-            # un título ("hp2:"), las dos.
-            fuentes = {p.split(":")[1] for p in prefijos if p.split(":")[1]} or {"book", "script"}
+            # Se pregunta a las fuentes que trajeron pasajes: con un filtro de capítulo solo
+            # llega el libro, con uno de escena solo el guion. Si no llega ninguna (capítulo
+            # o escena que no existen), a las dos, y la llamada 3 se abstiene.
             chunks = {"book": chunks_book, "script": chunks_script}
+            fuentes = {fuente for fuente, lista in chunks.items() if lista} or {"book", "script"}
             texto, por_fuente, llamadas = self._generar_por_fuente(
                 pregunta_prompt, {fuente: chunks[fuente] for fuente in chunks if fuente in fuentes}
             )

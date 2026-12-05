@@ -126,7 +126,7 @@ class IndiceBM25:
 
     def rankear(self, consulta: str, limite: int, prefijos: tuple[str, ...]) -> list[str]:
         """Rankea los chunks de esta fuente; con `prefijos`, solo los cuyo id empieza por
-        alguno de ellos (generacion/filtros.py). Con () no se filtra."""
+        alguno de ellos (busqueda/filtros.py). Con () no se filtra."""
         registros_filtrados = (
             self.registros_chunk
             if not prefijos
@@ -183,7 +183,7 @@ class IndiceDenso:
 
     def rankear(self, consulta: str, limite: int, prefijos: tuple[str, ...]) -> list[str]:
         """Rankea los chunks de esta fuente; con `prefijos`, solo los cuyo id empieza por
-        alguno de ellos (generacion/filtros.py). Con () no se filtra."""
+        alguno de ellos (busqueda/filtros.py). Con () no se filtra."""
         vector_consulta = _vector_consulta_cacheado(
             self.modelo,
             self.prefijo_consulta,

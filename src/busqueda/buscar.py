@@ -46,6 +46,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
+from busqueda.filtros import extraer_prefijos, quitar_filtros  # noqa: E402
 from busqueda.indices import IndiceBM25, IndiceDenso  # noqa: E402
 from busqueda.rerank import ParametrosRerank, ordenar, puntuar  # noqa: E402
 from comun.archivos import cargar_toml  # noqa: E402
@@ -220,6 +221,11 @@ class BuscadorHibrido:
         self._indices_densos: dict[str, IndiceDenso] = {}
         self._chunks_por_fuente: dict[str, list[dict]] = {}
         self._huellas: dict[str, str] = {}
+        # Formas de nombrar cada título en una pregunta ([filtros] del toml, ver filtros.py).
+        # Sin la sección, las preguntas no filtran por título (por capítulo y escena, sí).
+        filtros = config.get("filtros", {})
+        self.nombres_titulos = {titulo: f.get("nombres", []) for titulo, f in filtros.items()}
+        self.alias_titulos = {titulo: f.get("alias", []) for titulo, f in filtros.items()}
 
     def _chunks_fuente(self, fuente: str) -> list[dict]:
         """Chunks de una fuente, leídos de disco una sola vez por buscador.
@@ -324,6 +330,38 @@ class BuscadorHibrido:
             ]
 
         return resultados
+
+    def buscar_pregunta(
+        self,
+        pregunta: str,
+        consulta: str | None = None,
+        filtrar: bool = True,
+        **opciones,
+    ) -> tuple[dict[str, list[dict]], tuple[str, ...], str]:
+        """Busca para una pregunta, aplicando los filtros que se leen en ella.
+
+        1. Lee en la PREGUNTA los filtros de título, capítulo o escena (filtros.py).
+        2. Los quita de la consulta: con el filtro puesto, solo serían ruido.
+        3. Llama a buscar() con esos prefijos.
+
+        `consulta` es el texto con el que se busca; por defecto, la propia pregunta. Cambia
+        cuando un LLM reformula la pregunta: los filtros se leen siempre en la pregunta
+        original (la reformulación podría cambiarlos) y se quitan de la consulta reformulada.
+        `filtrar=False` busca sin filtros (para medir qué aportan). `opciones` son las de
+        buscar(): top, modo, rerank...
+
+        Devuelve (bloques, prefijos con los que se filtró, consulta con la que se buscó).
+        """
+        consulta = pregunta if consulta is None else consulta
+        prefijos: tuple[str, ...] = ()
+        if filtrar:
+            prefijos = extraer_prefijos(
+                pregunta, self.config["titulos"], self.nombres_titulos, self.alias_titulos
+            )
+        if prefijos:
+            todos_los_alias = [a for formas in self.alias_titulos.values() for a in formas]
+            consulta = quitar_filtros(consulta, todos_los_alias)
+        return self.buscar(consulta, prefijos=prefijos, **opciones), prefijos, consulta
 
     def _resolver_fuentes(self, source: str) -> list[str]:
         """Valida `source` y devuelve las fuentes que hay que consultar."""

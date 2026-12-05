@@ -196,14 +196,17 @@ def guardar_reformulaciones(
 # =============================================================================
 
 def recuperar(
-    respondedor: Respondedor, consulta: str, kmax: int, modo: str
-) -> dict[str, list[str]]:
-    """Los rankings de libro y guion (ids de chunk) para una consulta, con el mismo buscador y
-    los mismos ajustes (rerank, source) que usa el sistema al responder."""
-    bloques = respondedor.buscador.buscar(
-        consulta, top=kmax, source="ambos", modo=modo, rerank=respondedor.rerank
+    respondedor: Respondedor, pregunta: str, consulta: str, kmax: int, modo: str
+) -> tuple[dict[str, list[str]], tuple[str, ...], str]:
+    """Los rankings de libro y guion (ids de chunk) para una pregunta, con la misma búsqueda
+    que usa el sistema al responder: mismos ajustes (rerank, source) y mismos filtros, que se
+    leen en la pregunta original. `consulta` es el texto con el que se busca (la pregunta o su
+    reformulación). Devuelve (rankings, filtros aplicados, consulta con la que se buscó)."""
+    bloques, prefijos, consulta_usada = respondedor.buscador.buscar_pregunta(
+        pregunta, consulta, top=kmax, source="ambos", modo=modo, rerank=respondedor.rerank
     )
-    return {fuente: [r["chunk_id"] for r in bloques.get(fuente, [])] for fuente in ("book", "script")}
+    rankings = {fuente: [r["chunk_id"] for r in bloques.get(fuente, [])] for fuente in ("book", "script")}
+    return rankings, prefijos, consulta_usada
 
 
 def construir_metricas(
@@ -415,13 +418,14 @@ def main() -> None:
         for brazo in [BRAZO_BASE] + brazos:
             rewrite = reformuladas[brazo][pregunta] if brazo != BRAZO_BASE else None
             consulta = rewrite.consulta if rewrite else pregunta
-            bloques = recuperar(respondedor, consulta, kmax, args.modo)
+            bloques, filtros, consulta = recuperar(respondedor, pregunta, consulta, kmax, args.modo)
             fila = {
                 "qid": registro["qid"],
                 "type": registro.get("type", "sin_tipo"),
                 "question": pregunta,
                 "brazo": brazo,
                 "consulta": consulta,
+                "filtros": list(filtros),
                 "n_gold": len(gold),
                 "gold": gold,
                 "rewrite": rewrite.__dict__ if rewrite else None,
