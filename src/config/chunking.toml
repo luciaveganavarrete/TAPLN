@@ -5,7 +5,7 @@
 #     python -m chunking.trocear --config src/config/chunking_200.toml
 
 # Títulos a trocear (prefijo de los ids y de los nombres de archivo)
-titulos = ["hp1"]
+titulos = ["hp1", "hp2", "hp3"]
 
 [salidas]
 # Entrada: unidades de la ingesta, salida de procesar.py

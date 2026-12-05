@@ -312,13 +312,24 @@ def _sin_repetidos(ids: list[str]) -> list[str]:
 
 
 def trocear_libro(
-    unidades: list[dict], *, objetivo: int, maximo: int, solape: int, minimo: int, contar: Contador
+    unidades: list[dict],
+    *,
+    objetivo: int,
+    maximo: int,
+    solape: int,
+    minimo: int,
+    contar: Contador,
+    cabecera: Callable[[str], str] | None = None,
 ) -> list[dict]:
     """Párrafos -> chunks. Agrupa párrafos consecutivos de un mismo capítulo.
 
     'unidades' va en orden del libro. Cada capítulo se trocea por separado, así que ningún
     chunk mezcla capítulos. Los párrafos finales de cada chunk (unos 'solape' tokens, ver
     _solape_por_tokens) se repiten al principio del siguiente.
+
+    'cabecera' (opcional): cabecera(contexto) -> la cabecera que trocear.py pondrá delante de
+    cada chunk del capítulo. Sus tokens cuentan dentro de 'maximo' (como la cabecera de
+    escena en el guion), para que el chunk con la cabecera no pase del tope.
     """
     _comprobar_tamanos(objetivo, maximo, minimo)
     chunks: list[dict] = []
@@ -331,13 +342,18 @@ def trocear_libro(
         titulo_cap = uds[0]["meta"]["chapter_title"]
         # De "hp1:book:ch03:p012" nos quedamos con "hp1:book:ch03" (quitamos lo último)
         prefijo = uds[0]["unit_id"].rsplit(":", 1)[0]
+        contexto = f"Chapter {capitulo}: {titulo_cap}"
+        # Tokens fijos de cada chunk: los de la cabecera que se le pondrá delante (0 si no hay)
+        base = contar(cabecera(contexto)) if cabecera else 0
 
-        # Se empaquetan las piezas del capítulo: sin base, sin corte especial, pero con solape
+        # Se empaquetan las piezas del capítulo: con la cabecera como base, sin corte especial
+        # y con solape. Un párrafo solo tampoco puede pasar de maximo - base
         grupos = empaquetar(
-            _piezas_libro(uds, maximo, contar),
+            _piezas_libro(uds, maximo - base, contar),
             objetivo=objetivo,
             maximo=maximo,
             minimo=minimo,
+            base=base,
             solape=_solape_por_tokens(solape, contar),
         )
         # Cada Grupo se convierte en un chunk (diccionario)
@@ -356,7 +372,7 @@ def trocear_libro(
                         "chapter_title": titulo_cap,
                         # Todas las páginas de los párrafos incluidos, sin repetir y ordenadas
                         "pages": sorted({pg for i in ids for pg in paginas[i]}),
-                        "context": f"Chapter {capitulo}: {titulo_cap}",  # para B5, si se decide usarlo
+                        "context": contexto,  # para la cabecera (B5-b)
                         "n_tokens": contar(texto),
                         # Cuántos tokens del principio son solape (0 si no hay)
                         "overlap_tokens": contar(_unir(g.solape)) if g.solape else 0,

@@ -3,45 +3,47 @@
 QUÉ HACE
     Convierte la pregunta y los chunks recuperados en el mensaje que se manda al LLM,
     y después comprueba qué chunks cita la respuesta.
+
+DOS ESTRATEGIAS, UN PROMPT PARA CADA UNA
+    El sistema puede responder de dos maneras. Las dos se conservan: "una_llamada" es la de
+    partida y es contra la que se compara "por_fuente" (ver doc/plan-respuesta-por-fuente.md).
+    Quien elige una u otra es generacion/responder.py.
+
+    "una_llamada" (la original)
+        construir_prompt(pregunta, chunks_libro, chunks_guion)
+        UNA llamada al LLM, que ve a la vez los pasajes del libro y los del guion.
+
+    "por_fuente" (la nueva)
+        construir_prompt_fuente(pregunta, "book", chunks_libro)    -> llamada 1
+        construir_prompt_fuente(pregunta, "script", chunks_guion)  -> llamada 2
+        Cada llamada ve UNA sola fuente, así que no puede atribuir a una fuente un dato de
+        la otra.
+        construir_prompt_conclusion(pregunta, respuesta_libro, respuesta_guion) -> llamada 3
+        Compara las dos respuestas en un párrafo (primero lo que tienen en común, después
+        en qué se diferencian) sin ver los pasajes. Se usa SIEMPRE: si una fuente no
+        responde, recibe la frase de abstención y es ella quien dice que no aparece; si no
+        responde ninguna, es ella quien tiene que responder la frase de abstención.
+
+    Las dos comparten las reglas 1-4 (las mismas palabras), la forma de presentar los
+    pasajes (formatear_bloque), el recordatorio final y la revisión de las citas.
+
+QUÉ HAY EN ESTE ARCHIVO, EN ORDEN
+    1. Piezas comunes a las dos estrategias
+    2. Estrategia "una_llamada": PROMPT_SISTEMA y construir_prompt
+    3. Estrategia "por_fuente": PROMPT_FUENTE, EJEMPLO_FUENTE y construir_prompt_fuente
+       (llamadas 1 y 2); PROMPT_CONCLUSION y construir_prompt_conclusion (llamada 3)
+    4. Revisión de la respuesta: extraer_citas, validar_citas y es_abstencion
 """
 
 import re
 from dataclasses import dataclass
 
+
+# =============================================================================
+# 1. PIEZAS COMUNES A LAS DOS ESTRATEGIAS
+# =============================================================================
+
 FRASE_ABSTENCION = "The context does not contain the answer."
-
-PROMPT_SISTEMA = f"""You answer questions about "Harry Potter and the Philosopher's Stone" \
-using ONLY the context passages provided by the user. There are two kinds of passages: \
-BOOK (the novel) and SCRIPT (the film's shooting script).
-
-Rules:
-1. Use only information found in the passages. Do not use outside knowledge, even if \
-you know the answer.
-2. After each claim, cite the passage that supports it with its id in square brackets, \
-exactly as given. Cite a passage only if it explicitly contains the specific fact you \
-state (the name, number or event); do not cite passages that merely mention related \
-things. Only cite ids that appear in the passages.
-3. Do not stop at the first answer: if several passages state an answer to the question, \
-include each of them. But include only what a passage explicitly presents as an answer; \
-leave out things that are merely mentioned, used or loosely related.
-4. If the passages do not contain the answer, reply exactly: "{FRASE_ABSTENCION}" \
-Do not guess.
-5. Only if the question explicitly compares the book and the film (or script), answer in \
-two parts, "In the book:" and "In the script:", and state the differences. Otherwise \
-answer directly.
-6. Be concise: 1-4 sentences, unless a comparison needs more.
-
-Example (invented, only to show the format):
-=== BOOK passages ===
-[hp1:book:ch99:c99]
-Anna gave Tom a red scarf.
-
-=== SCRIPT passages ===
-[hp1:script:sc999:c99]
-ANNA hands Tom a blue hat. ANNA: And this is for your trip.
-
-Question: What does Anna give Tom?
-Answer: Anna gives Tom a red scarf [hp1:book:ch99:c99] and a blue hat [hp1:script:sc999:c99]."""
 
 # Se repite al final del mensaje del usuario, justo antes de "Answer:".
 RECORDATORIO = (
@@ -73,12 +75,52 @@ def formatear_bloque(titulo: str, chunks: list[dict]) -> str:
     return f"=== {titulo} passages ===\n" + "\n\n".join(fragmentos)
 
 
+# =============================================================================
+# 2. ESTRATEGIA "una_llamada" (la original): libro y guion en el mismo prompt
+# =============================================================================
+
+PROMPT_SISTEMA = f"""You answer questions about the Harry Potter books and films \
+using ONLY the context passages provided by the user. There are two kinds of passages: \
+BOOK (the novel) and SCRIPT (the film's shooting script). Passage ids start with the title \
+code: hp1, hp2 and hp3 are the first, second and third book and film of the series.
+
+Rules:
+1. Use only information found in the passages. Do not use outside knowledge, even if \
+you know the answer.
+2. After each claim, cite the passage that supports it with its id in square brackets, \
+exactly as given. Cite a passage only if it explicitly contains the specific fact you \
+state (the name, number or event); do not cite passages that merely mention related \
+things. Only cite ids that appear in the passages.
+3. Do not stop at the first answer: if several passages state an answer to the question, \
+include each of them. But include only what a passage explicitly presents as an answer; \
+leave out things that are merely mentioned, used or loosely related.
+4. If the passages do not contain the answer, reply exactly: "{FRASE_ABSTENCION}" \
+Do not guess.
+5. Only if the question explicitly compares the book and the film (or script), answer in \
+two parts, "In the book:" and "In the script:", and state the differences. Otherwise \
+answer directly.
+6. Be concise: 1-4 sentences, unless a comparison needs more.
+
+Example (invented, only to show the format):
+=== BOOK passages ===
+[hp1:book:ch99:c99]
+Anna gave Tom a red scarf.
+
+=== SCRIPT passages ===
+[hp1:script:sc999:c99]
+ANNA hands Tom a blue hat. ANNA: And this is for your trip.
+
+Question: What does Anna give Tom?
+Answer: Anna gives Tom a red scarf [hp1:book:ch99:c99] and a blue hat [hp1:script:sc999:c99]."""
+
+
 def construir_prompt(
     pregunta: str,
     chunks_book: list[dict],
     chunks_script: list[dict],
 ) -> Prompt:
-    """Monta el prompt. Cada chunk es un dict con al menos `chunk_id` y `text`."""
+    """Prompt de la estrategia "una_llamada": los pasajes del libro y los del guion en un
+    mismo mensaje. Cada chunk es un dict con al menos `chunk_id` y `text`."""
     contexto = (
         formatear_bloque("BOOK", chunks_book)
         + "\n\n"
@@ -92,6 +134,165 @@ def construir_prompt(
         ),
     )
 
+
+# =============================================================================
+# 3. ESTRATEGIA "por_fuente" (la nueva): un prompt con UNA sola fuente
+# =============================================================================
+
+# Las reglas 1-4 son las MISMAS que en PROMPT_SISTEMA, palabra por palabra: así la única
+# diferencia entre las dos estrategias es que el modelo vea una fuente o las dos. No lleva
+# la regla 5 de PROMPT_SISTEMA (cuándo comparar libro y guion) porque aquí solo hay una fuente.
+# Los huecos {…} se rellenan en construir_prompt_fuente.
+PROMPT_FUENTE = """You answer questions about the Harry Potter books and films \
+using ONLY the {nombre} passages provided by the user. Passage ids start with the title \
+code: hp1, hp2 and hp3 are the first, second and third book and film of the series.
+
+Rules:
+1. Use only information found in the passages. Do not use outside knowledge, even if \
+you know the answer.
+2. After each claim, cite the passage that supports it with its id in square brackets, \
+exactly as given. Cite a passage only if it explicitly contains the specific fact you \
+state (the name, number or event); do not cite passages that merely mention related \
+things. Only cite ids that appear in the passages.
+3. Do not stop at the first answer: if several passages state an answer to the question, \
+include each of them. But include only what a passage explicitly presents as an answer; \
+leave out things that are merely mentioned, used or loosely related.
+4. If the passages do not contain the answer, reply exactly: "{abstencion}" \
+Do not guess.
+5. Be concise: 1-4 sentences.
+
+Example (invented, only to show the format):
+=== {etiqueta} passages ===
+{pasajes}
+
+Question: What does Anna give Tom?
+Answer: Anna gives Tom {respuesta}."""
+
+# El ejemplo de cada fuente tiene dos pasajes y dos respuestas, como el de PROMPT_SISTEMA,
+# para enseñar la regla 3 (no quedarse en la primera respuesta). Con un solo pasaje, al
+# probar, la llamada se quedaba en un regalo (el búho) y se dejaba la tarta.
+# Los ids no existen en el corpus: si el modelo los copia, validar_citas los marca como
+# inventados.
+EJEMPLO_FUENTE = {
+    "book": {
+        "nombre": "BOOK (the novel)",
+        "pasajes": "[hp1:book:ch99:c98]\nAnna gave Tom a red scarf.\n\n"
+                   "[hp1:book:ch99:c99]\nLater, Anna gave Tom a book.",
+        "respuesta": "a red scarf [hp1:book:ch99:c98] and a book [hp1:book:ch99:c99]",
+    },
+    "script": {
+        "nombre": "SCRIPT (the film's shooting script)",
+        "pasajes": "[hp1:script:sc999:c98]\nANNA hands Tom a blue hat.\n\n"
+                   "[hp1:script:sc999:c99]\nANNA gives Tom a map. ANNA: And this is for your trip.",
+        "respuesta": "a blue hat [hp1:script:sc999:c98] and a map [hp1:script:sc999:c99]",
+    },
+}
+
+
+def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]) -> Prompt:
+    """Prompt de la estrategia "por_fuente": los pasajes de UNA sola fuente ("book" o
+    "script"). Mismas reglas 1-4 y misma forma de mensaje que construir_prompt, pero con
+    un solo bloque de pasajes."""
+    etiqueta = fuente.upper()  # "BOOK" o "SCRIPT", como en construir_prompt
+    sistema = PROMPT_FUENTE.format(
+        etiqueta=etiqueta, abstencion=FRASE_ABSTENCION, **EJEMPLO_FUENTE[fuente]
+    )
+    # La llamada recibe la pregunta original, que puede comparar libro y guion, pero solo ve
+    # una fuente. Al probar, con "...in the book versus the film script?" la llamada del guion
+    # se abstenía teniendo el pasaje que lo responde (sin "book versus" sí respondía), y una
+    # regla en el mensaje de sistema no lo arregló. Por eso va aquí, justo antes de "Answer:".
+    return Prompt(
+        sistema=sistema,
+        usuario=(
+            f"Context:\n\n{formatear_bloque(etiqueta, chunks)}\n\n"
+            f"Question: {pregunta.strip()}\n\n{RECORDATORIO}\n"
+            f"These are only the {etiqueta} passages; the other source is answered separately. "
+            f"If the question asks about both, answer only the {etiqueta} part.\n\nAnswer:"
+        ),
+    )
+
+
+# Llamada 3: compara las respuestas de las llamadas 1 y 2 en un párrafo: primero lo que
+# tienen en común y después en qué se diferencian. NO ve los pasajes: solo compara dos
+# frases cortas, así es más difícil que mezcle fuentes o invente.
+# - Regla 2: cada dato dice de dónde sale (en las dos, solo en el libro o solo en el guion)
+#   y conserva sus citas, que además indican la fuente (:book: o :script:).
+# - Regla 4: habla solo de lo que esta llamada ve (las dos respuestas), no de los pasajes, que
+#   no ve. Al probar, decía que un detalle "no aparece en los pasajes recuperados" del guion
+#   (la tarta) o del libro (el clic del Put-Outer) cuando sí estaba en ellos: solo faltaba en
+#   la respuesta de esa fuente.
+# - Regla 5: cuando una fuente no encontró la respuesta (su llamada devolvió la frase de
+#   abstención), es esta llamada la que lo dice. El ejemplo 2 enseña ese caso.
+# - Regla 6: cuando NINGUNA la encontró, esta llamada tiene que abstenerse por sí misma, sin
+#   usar lo que sabe de Harry Potter (no ve pasajes, pero el modelo conoce la saga). El
+#   ejemplo 3 enseña ese caso.
+# Los ejemplos son de Anna y Tom, con ids que no existen.
+PROMPT_CONCLUSION = f"""You compare two answers to the same question about the Harry Potter \
+books and films: one written using ONLY passages from the BOOK (the novel) and one \
+written using ONLY passages from the SCRIPT (the film's shooting script).
+
+Write one short paragraph that compares them: first what both answers have in common, then \
+how they differ.
+
+Rules:
+1. Use only the two answers. Do not add facts or citations that are not in them.
+2. For each fact, say whether it is in both answers, only in the book answer or only in the \
+script answer, and keep its citations in square brackets exactly as they appear.
+3. If both answers say the same thing, say so. Do not invent differences.
+4. If one answer gives a detail that the other answer does not mention, say that the other \
+answer does not mention it. Do not say that the book or the script, or their passages, do \
+not contain it: you only see the two answers.
+5. If one answer is "{FRASE_ABSTENCION}", that source did not find the answer: start \
+with "Only the book (or script) answers:", give that answer, and say that it does not \
+appear in the retrieved script (or book) passages.
+6. If both answers are "{FRASE_ABSTENCION}", reply exactly: "{FRASE_ABSTENCION}" \
+Do not use what you know.
+7. Be concise: 1-4 sentences.
+
+Example 1 (invented, only to show the format):
+Question: What does Anna give Tom?
+BOOK answer: Anna gives Tom a red scarf with her name on it [hp1:book:ch99:c99].
+SCRIPT answer: Anna gives Tom a red scarf [hp1:script:sc999:c99].
+
+Answer: In both the book and the script, Anna gives Tom a red scarf [hp1:book:ch99:c99] \
+[hp1:script:sc999:c99]. The book also says that it has her name on it [hp1:book:ch99:c99]; \
+the script answer does not mention this.
+
+Example 2 (invented, only to show the format):
+Question: What does Tom eat?
+BOOK answer: Tom eats an apple [hp1:book:ch99:c99].
+SCRIPT answer: {FRASE_ABSTENCION}
+
+Answer: Only the book answers: Tom eats an apple [hp1:book:ch99:c99]. It does not appear \
+in the retrieved script passages.
+
+Example 3 (invented, only to show the format):
+Question: What does Tom drink?
+BOOK answer: {FRASE_ABSTENCION}
+SCRIPT answer: {FRASE_ABSTENCION}
+
+Answer: {FRASE_ABSTENCION}"""
+
+
+def construir_prompt_conclusion(pregunta: str, respuesta_libro: str, respuesta_guion: str) -> Prompt:
+    """Prompt de la llamada 3 de "por_fuente": la pregunta y las dos respuestas, sin pasajes.
+    Si una fuente no encontró la respuesta, su "respuesta" es la frase de abstención.
+    El mensaje del usuario tiene la misma forma que la entrada de los ejemplos y termina en
+    "Answer:", como los demás prompts, para que el modelo escriba solo el párrafo."""
+    return Prompt(
+        sistema=PROMPT_CONCLUSION,
+        usuario=(
+            f"Question: {pregunta.strip()}\n"
+            f"BOOK answer: {respuesta_libro.strip()}\n"
+            f"SCRIPT answer: {respuesta_guion.strip()}\n\n"
+            "Answer:"
+        ),
+    )
+
+
+# =============================================================================
+# 4. REVISIÓN DE LA RESPUESTA (común a las dos estrategias)
+# =============================================================================
 
 def extraer_citas(respuesta: str) -> list[str]:
     """Chunk ids que aparecen en la respuesta, sin repetir y en orden de aparición."""

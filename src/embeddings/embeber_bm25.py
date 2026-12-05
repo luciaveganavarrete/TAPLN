@@ -94,7 +94,7 @@ STOPWORDS: dict[str, frozenset[str]] = {
     "book": STOPWORDS_INGLES,
     "script": STOPWORDS_INGLES | frozenset({
         "int", "ext", "ie", "ei",
-        "cut", "fade", "dissolve", "smash", "continued", "contd",
+        "cut", "fade", "dissolve", "smash", "continued", "contd", "cont",
         "o", "v",
     }),
     # "match" NO está: aunque exista la transición "MATCH CUT", en hp1 solo aparece como

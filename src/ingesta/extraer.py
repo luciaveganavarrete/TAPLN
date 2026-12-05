@@ -28,9 +28,9 @@ def extraer_pdf(ruta_pdf: Path, ruta_salida: Path) -> int:
             # sacar las palabras con sus atributos 
             # extract_words devuelve una lista de palabras
             # Cada una trae por defecto su texto y coordenadas (x0, x1, top, bottom)
-            # Con extra_attrs le pedimos también el nombre de la fuente y el tamaño
-            # Esto es lo que permite detectar negritas ("Bold" en el nombre) o el pie de página ("Segoe")
-            palabras = pagina.extract_words(extra_attrs=["fontname", "size"])
+            # NO se piden atributos de fuente (fontname, size): pdfplumber parte las palabras donde cambia la fuente
+            # y mete espacios que no están en el PDF (comilla redonda + texto en cursiva: "“ Oh", "mine. ”")
+            palabras = pagina.extract_words()
             # construir el registro de la página
             registro = {
                 "page": n, # número de página (desde 1)
@@ -47,8 +47,6 @@ def extraer_pdf(ruta_pdf: Path, ruta_salida: Path) -> int:
                         "x0": round(w["x0"], 1), # posición horizontal (borde izquierdo)
                         "top": round(w["top"], 1), # posición vertical (desde arriba)
                         # no se guardan x1 ni bottom, solo necesitamos dónde EMPIEZA cada palabra
-                        "fontname": w["fontname"],
-                        "size": round(w["size"], 1),
                     }
                     for w in palabras
                 ],

@@ -7,20 +7,52 @@ import re
 
 from ingesta.utilidades import agrupar_lineas, id_parrafo, unir_lineas
 
-# Signos con los que puede terminar un párrafo 
-# si la última línea de una página no acaba en uno de ellos, se supone que el párrafo sigue en la página siguiente
-_FIN_PARRAFO = re.compile(r"[.!?…”’\"—:]$")
-
-# Cabecera de capítulo en negrita: "CHAPTER ONE", "CHAPTER TWENTY-ONE", "Chapter 3"...
-# No se interpreta el número escrito (ONE, TWENTY-ONE...), se numera por orden de aparición
-_CAPITULO = re.compile(r"CHAPTER\s+.+", re.IGNORECASE)
+# Cabecera de capítulo, línea completa: "Chapter 3", "Chapter12" (el PDF de hp3 la trae así en el 12)
+# No se interpreta el número, se numera por orden de aparición
+# No se exige negrita: hay texto de cuerpo en negrita (la carta howler de hp2) que no debe descartarse
+_CAPITULO = re.compile(r"CHAPTER\s*\d+", re.IGNORECASE)
 # OJO!!!!
 # Si un libro tiene un prólogo o un epílogo con otro formato de cabecera
 # no se detectará como capítulo y habria que ampliar _CAPITULO
 
-def _es_negrita(linea: dict) -> bool:
-    """True si todas las palabras de la línea están en negrita (el nombre de la fuente contiene "Bold")"""
-    return all("Bold" in w["fontname"] for w in linea["words"])
+# Separador de escena ("* * *"): no es texto del libro, se omite (y se cuenta en las estadísticas)
+_SEPARADOR = re.compile(r"(\*\s*)+")
+
+
+def _unir_bloques(parrafos: list[dict], conf: dict) -> tuple[list[dict], int]:
+    """Une en una sola unidad los bloques que no son prosa: membretes, listas, direcciones, firmas, versos.
+
+    Cada línea de un bloque sale como un párrafo de una línea (va sangrada o centrada),
+    así que se reconocen por su maquetado. Se unen, siempre que sean párrafos de una sola línea:
+    - las líneas centradas consecutivas (x0 > sangria_parrafo[1]): membretes, carteles;
+    - las que empiezan tras un hueco >= hueco_bloque (espacio extra del autor) y acaban
+      justo antes de otro hueco >= hueco_bloque: listas, direcciones, firmas, cartas, versos;
+    - si no hay hueco de cierre y la primera línea abre una comilla sin cerrar (un verso),
+      hasta la línea que la cierra.
+    Devuelve (párrafos, nº de bloques unidos).
+    """
+    hueco_min, centrada = conf["hueco_bloque"], conf["sangria_parrafo"][1]
+    una_linea = lambda p: len(p["lineas"]) == 1
+    hueco = lambda p: p["hueco"] is not None and p["hueco"] >= hueco_min  # hueco grande sobre la línea anterior
+    salida, bloques, i = [], 0, 0
+    while i < len(parrafos):
+        p, j = parrafos[i], i + 1
+        if una_linea(p) and p["x0"] > centrada:
+            while j < len(parrafos) and una_linea(parrafos[j]) and parrafos[j]["x0"] > centrada:
+                j += 1
+        elif una_linea(p) and hueco(p):
+            while j < len(parrafos) and una_linea(parrafos[j]) and not hueco(parrafos[j]):
+                j += 1
+            if not (j < len(parrafos) and hueco(parrafos[j])):  # sin hueco de cierre: ¿verso entre comillas?
+                primera = p["lineas"][0]
+                cierre = next((k for k in range(i, j) if "”" in parrafos[k]["lineas"][0]), None)
+                j = cierre + 1 if primera.count("“") > primera.count("”") and cierre is not None else i + 1
+        if j - i > 1:  # bloque de varias líneas: una sola unidad
+            p = {"lineas": [t for q in parrafos[i:j] for t in q["lineas"]], "pages": set().union(*(q["pages"] for q in parrafos[i:j]))}
+            bloques += 1
+        salida.append(p)
+        i = j
+    return salida, bloques
 
 
 def segmentar_libro(paginas: list[dict], conf: dict, titulo: str) -> tuple[list[dict], dict]:
@@ -33,52 +65,54 @@ def segmentar_libro(paginas: list[dict], conf: dict, titulo: str) -> tuple[list[
     # Último párrafo abierto: {"lineas": [...], "pages": {...}
     # None = el siguiente texto abre uno nuevo
     parrafo: dict | None = None
-    leyendo_titulo = False  # True justo después de "CHAPTER X", las negritas siguientes son su título
+    leyendo_titulo = False  # True justo después de "Chapter X": la línea siguiente es su título
     # Contadores para comprobar que la segmentación salió bien
-    est = {"uniones_entre_paginas": 0, "lineas_descartadas_previas": 0}
- 
+    est = {"uniones_entre_paginas": 0, "lineas_descartadas_previas": 0, "separadores_omitidos": 0, "bloques_unidos": 0}
+
     for pag in paginas:
-        # Se descarta el pie de página ("Page N of 226 ...") por su fuente
-        palabras = [w for w in pag["words"] if conf["fuente_pie"] not in w["fontname"]]
-        lineas = agrupar_lineas(palabras) # palabras -> líneas, de arriba abajo
+        lineas = agrupar_lineas(pag["words"]) # palabras -> líneas, de arriba abajo
         top_anterior = None # posición vertical de la línea anterior (None = primera de la página)
         for linea in lineas:
-            if _es_negrita(linea):
-                # Las negritas son títulos ("CHAPTER ONE" abre un capítulo)
-                if _CAPITULO.fullmatch(linea["text"]):
-                    parrafo = None # el párrafo anterior era del capítulo anterior, no puede continuar
-                    # El num de capítulo es su posición
-                    capitulos.append({"num": len(capitulos) + 1, "title": "", "parrafos": [], "page": pag["page"]})
-                    leyendo_titulo = True
-                elif leyendo_titulo:
-                    # Línea en negrita justo después de "CHAPTER X": es el título (puede ocupar varias líneas)
-                    capitulos[-1]["title"] = (capitulos[-1]["title"] + " " + linea["text"]).strip()
-                # Las negritas antes del capítulo 1 son el título del libro y la autora: se ignoran
+            if _CAPITULO.fullmatch(linea["text"]):
+                parrafo = None # el párrafo anterior era del capítulo anterior, no puede continuar
+                # El num de capítulo es su posición
+                capitulos.append({"num": len(capitulos) + 1, "title": "", "parrafos": [], "page": pag["page"]})
+                leyendo_titulo = True
                 top_anterior = None
                 continue
-            leyendo_titulo = False # una línea normal, se acabó el título del capítulo
-            if not capitulos:
-                est["lineas_descartadas_previas"] += 1  # texto antes del capítulo 1 (portada por ejemplo)
+            if leyendo_titulo:
+                # Línea justo después de "Chapter X": es el título (una sola línea)
+                capitulos[-1]["title"] = linea["text"]
+                leyendo_titulo = False
+                top_anterior = None
                 continue
-            if top_anterior is None:
-                # Primera línea de texto de la página, el párrafo anterior sigue si no acabó en signo de cierre
-                if parrafo and _FIN_PARRAFO.search(parrafo["lineas"][-1].strip()):
-                    parrafo = None # acabó justo al final de la página, la línea siguiente abre uno nuevo
-                elif parrafo:
-                    est["uniones_entre_paginas"] += 1  # el párrafo continúa en esta página
-            elif linea["top"] - top_anterior > conf["salto_parrafo"]:
-                # Hueco vertical mayor que el interlineado normal: párrafo nuevo
+            if not capitulos:
+                est["lineas_descartadas_previas"] += 1  # texto antes del capítulo 1 (portada, créditos)
+                continue
+            if _SEPARADOR.fullmatch(linea["text"]):
+                # Separador de escena: se omite, y el párrafo anterior queda cerrado
+                est["separadores_omitidos"] += 1
                 parrafo = None
+                top_anterior = None
+                continue
+            if parrafo and linea["x0"] > conf["sangria_parrafo"][0]:
+                parrafo = None  # línea sangrada (o centrada): empieza párrafo nuevo
+            elif parrafo and top_anterior is None:
+                est["uniones_entre_paginas"] += 1  # sin sangría a principio de página: el párrafo continúa
             if parrafo is None:
                 # Párrafo nuevo: se añade ya a su capítulo (en su orden) y se le irán sumando líneas
-                parrafo = {"lineas": [], "pages": set()}
+                # hueco = distancia vertical a la línea anterior (None = primera de la página)
+                hueco = None if top_anterior is None else linea["top"] - top_anterior
+                parrafo = {"lineas": [], "pages": set(), "x0": linea["x0"], "hueco": hueco}
                 capitulos[-1]["parrafos"].append(parrafo)
             parrafo["lineas"].append(linea["text"])
             parrafo["pages"].add(pag["page"]) # set: cada página se guarda una sola vez
             top_anterior = linea["top"]
- 
-    # Al terminar, se unen las líneas de cada párrafo en un solo texto
+
+    # Al terminar, se unen los bloques que no son prosa y las líneas de cada párrafo en un solo texto
     for cap in capitulos:
+        cap["parrafos"], n = _unir_bloques(cap["parrafos"], conf)
+        est["bloques_unidos"] += n
         for p in cap["parrafos"]:
             p["text"] = unir_lineas(p.pop("lineas"))
             p["pages"] = sorted(p["pages"])

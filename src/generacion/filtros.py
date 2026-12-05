@@ -1,0 +1,104 @@
+"""Filtros de búsqueda que se leen en la pregunta: un título, un capítulo del libro o una escena del guion.
+
+QUÉ HACE
+    "In chapter 1, where do the Dursleys live?"
+        extraer_prefijos(pregunta, ["hp1"]) -> ("hp1:book:ch01",)
+        quitar_filtros(pregunta)            -> "In , where do the Dursleys live?"
+    El buscador (embeddings/buscar.py) se queda solo con los chunks cuyo id empieza por alguno
+    de los prefijos. Sin capítulo ni escena, los prefijos son () y no se filtra nada.
+    Si la pregunta nombra un título ("in the Chamber of Secrets", "the second film"), solo se
+    busca en ese título: "hp2:" si no hay capítulo ni escena, o "hp2:book:ch01" si los hay.
+    Todo con expresiones regulares: sin LLM.
+
+DECISIONES
+    - Solo filtran capítulos y escenas. Nombrar una fuente ("in the film script") no filtra:
+      las preguntas comparativas nombran las dos (filtrar por fuente queda para más adelante).
+    - Las formas con las que se reconoce cada título están en generacion.toml [titulos]:
+      "nombres" (el oficial) y "alias" ("second book", "hp2"...). "second book" y "second film"
+      filtran igual: el título entero, libro y guion. Sin esa sección no se reconoce ningún título.
+    - De la consulta de búsqueda se quitan los alias, que solo sirven para filtrar, pero NO los
+      nombres oficiales: "Chamber of Secrets" es también un lugar de la historia, y en
+      "What is the Chamber of Secrets?" es justo lo que se busca.
+    - Un capítulo o una escena sin título lleva un prefijo por título indexado: con
+      ["hp1", "hp2", "hp3"], "chapter 1" es el capítulo 1 de los tres libros. Con título,
+      solo el de ese título (o los de los títulos nombrados).
+    - Un capítulo o una escena que no existen filtran igual: no hay pasajes y el sistema se
+      abstiene.
+    - El capítulo se reconoce en cifras o en palabras ("chapter 1", "Chapter One", como lo
+      escribe el libro), hasta "twenty-two" (hp3, el más largo de hp1-hp3, tiene 22). La
+      escena, solo en cifras, con letra opcional ("scene 45A").
+    - "the first chapter where…" no filtra: "first" no es un número de capítulo.
+    - quitar_filtros quita de la consulta de búsqueda justo lo que se ha reconocido. El LLM
+      recibe siempre la pregunta original.
+"""
+
+import re
+
+from ingesta.utilidades import id_escena
+
+# Números escritos, en orden: "one" es el 1.
+NUMEROS = (
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+    "fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two"
+).split()
+
+# Los más largos primero, para que "twenty-one" no se quede en "twenty".
+PATRON_CAPITULO = re.compile(
+    r"\bchapter\s+(\d+|" + "|".join(sorted(NUMEROS, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE,
+)
+PATRON_ESCENA = re.compile(r"\bscene\s+(\d+[a-z]?)\b", re.IGNORECASE)
+
+
+def _numero(texto: str) -> int:
+    """'1' -> 1, 'One' -> 1."""
+    return int(texto) if texto.isdigit() else NUMEROS.index(texto.lower()) + 1
+
+
+def extraer_titulos(pregunta: str, nombres: dict[str, list[str]]) -> list[str]:
+    """Títulos que nombra la pregunta. `nombres` es {título: [formas de nombrarlo en minúsculas]}.
+
+    "In the Chamber of Secrets, who ...?" -> ["hp2"]. Sin ninguno, []."""
+    texto = pregunta.lower().replace("’", "'")  # apóstrofo curvo -> recto
+    return [
+        titulo
+        for titulo, formas in nombres.items()
+        if any(re.search(rf"\b{re.escape(forma)}\b", texto) for forma in formas)
+    ]
+
+
+def extraer_prefijos(
+    pregunta: str, titulos: list[str], nombres: dict[str, list[str]] | None = None
+) -> tuple[str, ...]:
+    """Prefijos de chunk_id que pide la pregunta: uno por título y por capítulo o escena.
+
+    `nombres` (opcional, ver extraer_titulos): si la pregunta nombra títulos, solo se usan
+    esos; si además no hay capítulo ni escena, el prefijo es el título solo ("hp2:").
+
+    Los prefijos son el id del capítulo o de la escena, sin ":" al final, para que "sc045"
+    coja también la escena "sc045A". No se confunden con otros porque el capítulo siempre
+    tiene 2 cifras y la escena 3 (ingesta/utilidades.py).
+    """
+    pedidos = extraer_titulos(pregunta, nombres or {})
+    titulos = pedidos or titulos  # si la pregunta nombra títulos, solo esos
+    prefijos = [
+        f"{titulo}:book:ch{_numero(capitulo.group(1)):02d}"  # formato de id_parrafo
+        for capitulo in PATRON_CAPITULO.finditer(pregunta)
+        for titulo in titulos
+    ] + [
+        id_escena(titulo, escena.group(1).upper())  # "45a" -> sc045A, como en los ids
+        for escena in PATRON_ESCENA.finditer(pregunta)
+        for titulo in titulos
+    ]
+    if not prefijos and pedidos:
+        prefijos = [f"{titulo}:" for titulo in pedidos]  # solo título: todo ese título
+    return tuple(dict.fromkeys(prefijos))  # sin repetidos y en orden
+
+
+def quitar_filtros(consulta: str, alias: list[str] = ()) -> str:
+    """La consulta sin el capítulo, la escena ni los alias de título ("second book"): con el
+    filtro puesto, solo serían ruido. Los nombres oficiales de los títulos se quedan."""
+    sin_filtros = PATRON_ESCENA.sub("", PATRON_CAPITULO.sub("", consulta))
+    for forma in alias:
+        sin_filtros = re.sub(rf"\b{re.escape(forma)}\b", "", sin_filtros, flags=re.IGNORECASE)
+    return " ".join(sin_filtros.split())

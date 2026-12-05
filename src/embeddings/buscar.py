@@ -33,7 +33,7 @@ USO (desde la raíz del proyecto)
     python src/embeddings/buscar.py "What does Hagrid give Harry for his birthday?"
     python src/embeddings/buscar.py "the gamekeeper's gift" --modo denso
     python src/embeddings/buscar.py "Hagrid" --source book --top 5
-    python src/embeddings/buscar.py "Hagrid" --titulo hp1 --candidatos 50
+    python src/embeddings/buscar.py "Dursleys" --prefijo hp1:book:ch01 --candidatos 50
     python src/embeddings/buscar.py "the gamekeeper's gift" --rerank
 """
 
@@ -347,15 +347,16 @@ class IndiceBM25:
             registros_chunk=leer_jsonl(archivo_vectores),
         )
 
-    def rankear(self, consulta: str, limite: int, titulo: str | None) -> list[str]:
-        """Rankea los chunks de esta fuente, filtrando por título si se pide."""
+    def rankear(self, consulta: str, limite: int, prefijos: tuple[str, ...]) -> list[str]:
+        """Rankea los chunks de esta fuente; con `prefijos`, solo los cuyo id empieza por
+        alguno de ellos (generacion/filtros.py). Con () no se filtra."""
         registros_filtrados = (
             self.registros_chunk
-            if not titulo
+            if not prefijos
             else [
                 registro
                 for registro in self.registros_chunk
-                if titulo_de_chunk(registro["chunk_id"]) == titulo
+                if registro["chunk_id"].startswith(prefijos)
             ]
         )
         return ranking_bm25(
@@ -403,21 +404,22 @@ class IndiceDenso:
             prefijo_consulta=metadatos["prefijo_consulta"],
         )
 
-    def rankear(self, consulta: str, limite: int, titulo: str | None) -> list[str]:
-        """Rankea los chunks de esta fuente, filtrando por título si se pide."""
+    def rankear(self, consulta: str, limite: int, prefijos: tuple[str, ...]) -> list[str]:
+        """Rankea los chunks de esta fuente; con `prefijos`, solo los cuyo id empieza por
+        alguno de ellos (generacion/filtros.py). Con () no se filtra."""
         vector_consulta = _vector_consulta_cacheado(
             self.modelo,
             self.prefijo_consulta,
             consulta,
         )
 
-        if not titulo:
+        if not prefijos:
             return ranking_denso(vector_consulta, self.matriz_densa, self.chunk_ids, limite)
 
         indices_filtrados = [
             indice
             for indice, chunk_id in enumerate(self.chunk_ids)
-            if titulo_de_chunk(chunk_id) == titulo
+            if chunk_id.startswith(prefijos)
         ]
         chunk_ids_filtrados = [self.chunk_ids[indice] for indice in indices_filtrados]
         return ranking_denso(
@@ -502,7 +504,7 @@ class BuscadorHibrido:
         candidatos: int = CANDIDATOS_POR_DEFECTO,
         modo: str = "hibrido",
         source: str = "ambos",
-        titulo: str | None = None,
+        prefijos: tuple[str, ...] = (),
         k_rrf: int | None = None,
         rerank: bool = False,
         rerank_candidatos: int | None = None,
@@ -518,6 +520,11 @@ class BuscadorHibrido:
         `candidatos` es cuántos chunks aporta cada ranking ANTES de fusionar. Es un tope
         duro: un chunk fuera de los candidatos de todos los rankings no puede salir
         nunca, por muy bueno que sea.
+
+        `prefijos` filtra ANTES de rankear: solo compiten los chunks cuyo id empieza por
+        alguno, p. ej. ("hp1:book:ch01",) para el capítulo 1. Un bloque sin ningún chunk
+        que cumpla el filtro (el guion con un filtro de capítulo) sale vacío. Con () no se
+        filtra nada.
 
         Con `rerank=True` se puntúan `rerank_candidatos` chunks por bloque y se combinan
         con el RRF:
@@ -539,7 +546,7 @@ class BuscadorHibrido:
         limite_por_bloque = max(top, parametros_rerank.candidatos) if rerank else top
 
         chunks = self._cargar_chunks(fuentes)
-        rankings = self._construir_rankings(consulta, fuentes, modo, titulo, candidatos)
+        rankings = self._construir_rankings(consulta, fuentes, modo, prefijos, candidatos)
         bloques = self._construir_bloques(rankings, fuentes, source, limite_por_bloque, k_rrf)
 
         puntuaciones_rerank = (
@@ -616,7 +623,7 @@ class BuscadorHibrido:
         consulta: str,
         fuentes: list[str],
         modo: str,
-        titulo: str | None,
+        prefijos: tuple[str, ...],
         candidatos_por_ranking: int,
     ) -> dict[tuple[str, str], list[str]]:
         """Calcula un ranking por (fuente, tipo de buscador)."""
@@ -627,13 +634,13 @@ class BuscadorHibrido:
                 rankings[(fuente, "bm25")] = self._indice_bm25(fuente).rankear(
                     consulta,
                     candidatos_por_ranking,
-                    titulo,
+                    prefijos,
                 )
             if modo in ("denso", "hibrido"):
                 rankings[(fuente, "denso")] = self._indice_denso(fuente).rankear(
                     consulta,
                     candidatos_por_ranking,
-                    titulo,
+                    prefijos,
                 )
 
         return rankings
@@ -737,7 +744,7 @@ def buscar(
     candidatos: int = CANDIDATOS_POR_DEFECTO,
     modo: str = "hibrido",
     source: str = "ambos",
-    titulo: str | None = None,
+    prefijos: tuple[str, ...] = (),
     k_rrf: int | None = None,
     rerank: bool = False,
     rerank_candidatos: int | None = None,
@@ -751,7 +758,7 @@ def buscar(
         candidatos=candidatos,
         modo=modo,
         source=source,
-        titulo=titulo,
+        prefijos=prefijos,
         k_rrf=k_rrf,
         rerank=rerank,
         rerank_candidatos=rerank_candidatos,
@@ -782,7 +789,12 @@ def main() -> None:
         default="ambos",
         help="Restringe a un tipo de texto (por defecto: ambos)",
     )
-    parser.add_argument("--titulo", default=None, help="Restringe a un título (p. ej. hp1)")
+    parser.add_argument(
+        "--prefijo",
+        action="append",
+        default=[],
+        help="Solo chunks cuyo id empieza así (p. ej. hp1:book:ch01 o hp1:). Se puede repetir",
+    )
     parser.add_argument(
         "--rerank",
         action="store_true",
@@ -814,7 +826,7 @@ def main() -> None:
         candidatos=args.candidatos,
         modo=args.modo,
         source=args.source,
-        titulo=args.titulo,
+        prefijos=tuple(args.prefijo),
         rerank=args.rerank,
         rerank_candidatos=args.rerank_candidatos,
         rerank_modelo=args.rerank_modelo,
@@ -823,7 +835,7 @@ def main() -> None:
 
     print(
         f"consulta: {args.consulta!r}  modo={args.modo}  source={args.source}"
-        + (f"  titulo={args.titulo}" if args.titulo else "")
+        + (f"  prefijos={', '.join(args.prefijo)}" if args.prefijo else "")
         + ("  rerank=on" if args.rerank else "")
     )
 
