@@ -83,17 +83,15 @@ class Respondedor:
             config_embeddings = cargar_toml(ruta)
         self.buscador = BuscadorHibrido(config_embeddings)
 
-    def responder(self, pregunta: str, reformular: bool | None = None) -> dict:
+    def responder(self, pregunta: str) -> dict:
         """Responde una pregunta y devuelve el dict descrito en la cabecera del módulo.
 
-        `reformular` se pasa tal cual a la búsqueda: None (por defecto) obedece a
-        [reformulacion] activa de embeddings.toml; True/False lo fuerza. Así un mismo
-        Respondedor sirve para comparar con y sin reformulación sin recargar los índices."""
+        La búsqueda reformula la pregunta o no según [reformulacion] activa de
+        embeddings.toml: aquí no se decide nada de eso."""
         # Si una fuente se queda sin pasajes (p. ej. por un filtro de capítulo), su bloque
         # llega vacío al prompt y es el LLM quien se abstiene, igual en las dos estrategias.
         busqueda = self.buscador.buscar_pregunta(
             pregunta,
-            reformular=reformular,
             top=self.por_source,
             source="ambos",
             rerank=self.rerank,

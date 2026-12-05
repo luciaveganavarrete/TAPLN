@@ -88,8 +88,8 @@ peso = 0.05
 # Explicación completa: doc/reformulacion.md
 #
 # false = BASELINE: el sistema funciona exactamente como sin esta capa.
-# Para comparar no hace falta tocar esto: la evaluación y preguntar.py --comparar la
-# activan por su cuenta; esto decide el comportamiento por defecto.
+# true = preguntar.py (y el sistema) reformulan antes de buscar. Para medirla no hace falta
+# tocar esto: evaluar_recuperacion.py la activa por su cuenta con --reformular.
 activa = false
 
 # "conservadora": solo reescribe (erratas, jerga, pregunta autocontenida), sin añadir datos.
