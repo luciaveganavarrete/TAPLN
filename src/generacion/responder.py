@@ -8,9 +8,9 @@ FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, cita
        del libro y del guion por separado. Los filtros de título, capítulo o escena son
        cosa de la búsqueda: aquí solo se reciben los chunks (y, para la salida, los filtros
        que se aplicaron).
-    2. Se quedan los `por_source` primeros de cada fuente ([contexto] de generacion.toml) y
-       NO el bloque "global": con la fusión global una sola fuente puede ocupar todo el
-       contexto, y así el LLM siempre ve las dos y puede responder a las comparativas.
+    2. Se quedan los `por_source` primeros de cada fuente ([contexto] de generacion.toml):
+       el libro y el guion se buscan y se rankean por separado, así que el LLM siempre ve
+       las dos y puede responder a las comparativas.
     3. Se genera la respuesta según [estrategia] modo de generacion.toml:
          "una_llamada"  prompt.construir_prompt con las dos fuentes -> 1 llamada al LLM.
          "por_fuente"   prompt.construir_prompt_fuente con el libro (llamada 1) y con el

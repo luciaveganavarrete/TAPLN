@@ -3,7 +3,8 @@
 IDEA GENERAL
     Para una consulta se calculan hasta CUATRO rankings independientes, uno por índice:
         BM25 book, BM25 script, denso book, denso script
-    y se fusionan en uno solo. Cada buscador tiene un punto fuerte distinto:
+    y se fusionan los dos de cada fuente: BM25 book + denso book, y BM25 script + denso
+    script. El libro y el guion NUNCA se mezclan. Cada buscador tiene un punto fuerte distinto:
         - BM25 acierta con nombres propios y términos raros ("Quirrell", "forehead").
         - El denso acierta con sinónimos y paráfrasis ("mark on his head" ~ "scar").
     Juntos cubren los fallos del otro.
@@ -14,18 +15,20 @@ POR QUÉ RRF Y NO SUMAR PUNTUACIONES
       a) Sumar puntuaciones normalizadas (min-max) con un peso: hay que ajustar el
          peso y la normalización depende de los valores extremos de cada consulta.
       b) RRF (la elegida): solo usa la POSICIÓN de cada chunk en cada ranking,
-             puntuación(chunk) = suma sobre rankings de  1 / (k + posición)
-         No tiene pesos que ajustar. k = 60 es el valor estándar: suaviza la ventaja
-         del primer puesto sobre el segundo.
-      c) RRF ponderado (un peso por ranking, p. ej. más al denso): queda como
-         experimento, para ajustarlo con el test set y no a ojo.
+             puntuación(chunk) = suma sobre rankings de  peso / (k + posición)
+         k = 60 es el valor estándar: suaviza la ventaja del primer puesto sobre el
+         segundo. El peso de cada ranking está en [rrf.pesos] (todos a 1.0 = RRF clásico).
     Un chunk alto en varios rankings sube; uno que solo destaca en uno queda más abajo.
 
 SALIDA
-    buscar() devuelve {bloque: [resultado, ...]}:
-        "book" y "script": ranking de cada fuente por separado (útil para depurar y evaluar)
-        "global": fusión de todos los rankings (el que se usará para responder)
-    Si se pide una sola fuente, solo aparece su bloque.
+    buscar() y buscar_pregunta() devuelven {fuente: [resultado, ...]}: un bloque "book" y
+    otro "script", cada uno con su propio ranking fusionado. Si se pide una sola fuente,
+    solo aparece su bloque.
+
+CONFIGURACIÓN
+    Todo sale del bloque BÚSQUEDA de embeddings.toml ([rrf], [rerank], [filtros]): el
+    código no tiene valores por defecto propios, así que si falta algo se avisa en vez de
+    usar en silencio otro valor.
 
 Requiere haber ejecutado antes embeber_bm25.py y embeber_denso.py.
 
@@ -33,7 +36,7 @@ USO (desde la raíz del proyecto)
     python src/busqueda/buscar.py "What does Hagrid give Harry for his birthday?"
     python src/busqueda/buscar.py "the gamekeeper's gift" --modo denso
     python src/busqueda/buscar.py "Hagrid" --source book --top 5
-    python src/busqueda/buscar.py "Dursleys" --prefijo hp1:book:ch01 --candidatos 50
+    python src/busqueda/buscar.py "Dursleys" --prefijo hp1:book:ch01 --candidatos-por-ranking 50
     python src/busqueda/buscar.py "the gamekeeper's gift" --rerank
 """
 
@@ -48,24 +51,18 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from busqueda.filtros import extraer_prefijos, quitar_filtros  # noqa: E402
 from busqueda.indices import IndiceBM25, IndiceDenso  # noqa: E402
-from busqueda.rerank import ParametrosRerank, ordenar, puntuar  # noqa: E402
+from busqueda.rerank import ParametrosRerank, combinar_con_rrf, puntuar  # noqa: E402
 from comun.archivos import cargar_toml  # noqa: E402
 from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
 from embeddings.embeber_bm25 import tokenizar  # noqa: E402
 
 
-CANDIDATOS_POR_DEFECTO = 30
-K_RRF_POR_DEFECTO = 60
+# Chunks que aporta cada ranking (BM25 o denso de una fuente) ANTES de fusionar.
+CANDIDATOS_POR_RANKING = 30
+# Caracteres del trozo de cada chunk que se enseña en la línea de comandos.
 MAX_CARACTERES_TROZO = 300
-
-# Pesos por defecto de cada ranking dentro del RRF (todos iguales). Se usan cuando
-# embeddings.toml no tiene [rrf.pesos]; lo que pongan allí sustituye a estos valores.
-PESOS_RANKINGS: dict[tuple[str, str], float] = {
-    ("book", "bm25"): 1.0,
-    ("book", "denso"): 1.0,
-    ("script", "bm25"): 1.0,
-    ("script", "denso"): 1.0,
-}
+# Tipos de ranking que se fusionan dentro de cada fuente.
+TIPOS_RANKING = ("bm25", "denso")
 
 # Fin de frase aproximado: signo de cierre + espacio(s) antes de mayúscula, comilla o paréntesis.
 PATRON_FIN_FRASE = re.compile(r"(?<=[.!?…])\s+(?=[A-Z\"“'(])")
@@ -75,18 +72,21 @@ PATRON_FIN_FRASE = re.compile(r"(?<=[.!?…])\s+(?=[A-Z\"“'(])")
 # LÓGICA PURA (sin lectura de archivos)
 # =============================================================================
 
-def k_rrf_de_config(config: dict) -> int:
-    """`k` del RRF según [rrf] k del toml, o el valor por defecto si no está."""
-    return int(config.get("rrf", {}).get("k", K_RRF_POR_DEFECTO))
-
-
 def pesos_rrf_de_config(config: dict) -> dict[tuple[str, str], float]:
-    """Pesos del RRF: los por defecto, con encima lo que diga [rrf.pesos.<source>] del toml.
+    """Pesos del RRF de [rrf.pesos.<source>] del toml: {(source, tipo): peso}.
 
-    Sin validación: un nombre mal escrito en el toml se ignora y ese ranking pesa 1.0.
+    Cada fuente tiene que tener exactamente los pesos "bm25" y "denso": si falta uno o
+    hay un nombre mal escrito (p. ej. "densso"), se para con un aviso.
     """
-    pesos = dict(PESOS_RANKINGS)
-    for fuente, pesos_fuente in config.get("rrf", {}).get("pesos", {}).items():
+    pesos_toml = config["rrf"]["pesos"]
+    pesos: dict[tuple[str, str], float] = {}
+    for fuente in config["sources"]:
+        pesos_fuente = pesos_toml.get(fuente, {})
+        if set(pesos_fuente) != set(TIPOS_RANKING):
+            sys.exit(
+                f"embeddings.toml [rrf.pesos.{fuente}]: tiene que tener exactamente "
+                f"{', '.join(TIPOS_RANKING)} (tiene: {', '.join(pesos_fuente) or 'nada'})"
+            )
         for tipo_ranking, valor in pesos_fuente.items():
             pesos[(fuente, tipo_ranking)] = float(valor)
     return pesos
@@ -94,26 +94,25 @@ def pesos_rrf_de_config(config: dict) -> dict[tuple[str, str], float]:
 
 def rrf(
     rankings: dict[tuple[str, str], list[str]],
-    k: int = K_RRF_POR_DEFECTO,
-    pesos: dict[tuple[str, str], float] | None = None,
+    k: int,
+    pesos: dict[tuple[str, str], float],
 ) -> list[tuple[str, float]]:
     """Fusiona rankings con RRF ponderado.
 
     `rankings` es {(source, tipo): [chunk_id, ...]}, p. ej.
-        {("book", "bm25"): [...], ("book", "denso"): [...], ...}
-    `pesos` es {(source, tipo): peso}; si no se pasa, se usan PESOS_RANKINGS.
+        {("book", "bm25"): [...], ("book", "denso"): [...]}
+    `pesos` es {(source, tipo): peso} (ver pesos_rrf_de_config).
 
     Puntuación de un chunk:
         score_rrf(chunk) = Σ_r  peso(r) / (k + posición_r(chunk))
     """
-    pesos = PESOS_RANKINGS if pesos is None else pesos
     puntos_por_chunk: dict[str, float] = {}
 
     for (fuente, tipo_ranking), ranking in rankings.items():
         if not ranking:
             continue
 
-        peso_ranking = pesos.get((fuente, tipo_ranking), 1.0)
+        peso_ranking = pesos[(fuente, tipo_ranking)]
         if peso_ranking == 0.0:
             continue
 
@@ -128,11 +127,6 @@ def rrf(
 def posicion_en_ranking(ranking: list[str], chunk_id: str) -> int | None:
     """Posición (desde 1) de un chunk en un ranking, o None si no aparece."""
     return ranking.index(chunk_id) + 1 if chunk_id in ranking else None
-
-
-def titulo_de_chunk(chunk_id: str) -> str:
-    """Extrae el título del chunk_id: hp1:book:ch03:c004 -> hp1."""
-    return chunk_id.split(":", 1)[0]
 
 
 def trozo_relevante(
@@ -214,8 +208,8 @@ class BuscadorHibrido:
     def __init__(self, config: dict):
         self.config = config
         self.carpeta_embeddings = Path(config["salidas"]["embeddings"])
-        # [rrf] del toml: k y pesos por ranking (o los valores por defecto si no está).
-        self.k_rrf = k_rrf_de_config(config)
+        # [rrf] del toml: k y pesos por ranking.
+        self.k_rrf = int(config["rrf"]["k"])
         self.pesos_rrf = pesos_rrf_de_config(config)
         self._indices_bm25: dict[str, IndiceBM25] = {}
         self._indices_densos: dict[str, IndiceDenso] = {}
@@ -248,40 +242,41 @@ class BuscadorHibrido:
         self,
         consulta: str,
         top: int = 5,
-        candidatos: int = CANDIDATOS_POR_DEFECTO,
+        candidatos_por_ranking: int = CANDIDATOS_POR_RANKING,
         modo: str = "hibrido",
         source: str = "ambos",
         prefijos: tuple[str, ...] = (),
-        k_rrf: int | None = None,
         rerank: bool = False,
         rerank_candidatos: int | None = None,
         rerank_modelo: str | None = None,
         rerank_peso: float | None = None,
     ) -> dict[str, list[dict]]:
-        """Devuelve {bloque: [resultado, ...]} (ver la descripción del módulo).
+        """Busca una consulta tal cual y devuelve {fuente: [resultado, ...]}.
 
-        Cada resultado contiene: chunk_id, source, titulo, text, score (RRF),
-        score_rerank, score_final, rank_bm25 y rank_denso. `rank_*` es la posición del
-        chunk en ese ranking, o None si no estaba entre los `candidatos` de ese buscador.
+        Es la búsqueda "a mano": no interpreta la consulta. El sistema usa
+        buscar_pregunta(), que lee los filtros en la pregunta y llama a esta.
 
-        `candidatos` es cuántos chunks aporta cada ranking ANTES de fusionar. Es un tope
-        duro: un chunk fuera de los candidatos de todos los rankings no puede salir
-        nunca, por muy bueno que sea.
+        Cada resultado contiene: chunk_id, source, text, score (RRF), score_rerank,
+        score_final, rank_bm25 y rank_denso. `rank_*` es la posición del chunk en ese
+        ranking, o None si no estaba entre los `candidatos_por_ranking` de ese buscador.
+
+        `candidatos_por_ranking` es cuántos chunks aporta cada ranking ANTES de fusionar.
+        Es un tope duro: un chunk fuera de los candidatos de todos los rankings no puede
+        salir nunca, por muy bueno que sea. (No confundir con [rerank] candidatos: cuántos
+        chunks de cada fuente puntúa el reranker.)
 
         `prefijos` filtra ANTES de rankear: solo compiten los chunks cuyo id empieza por
         alguno, p. ej. ("hp1:book:ch01",) para el capítulo 1. Un bloque sin ningún chunk
         que cumpla el filtro (el guion con un filtro de capítulo) sale vacío. Con () no se
         filtra nada.
 
-        Con `rerank=True` se puntúan `rerank_candidatos` chunks por bloque y se combinan
+        Con `rerank=True` se puntúan `rerank_candidatos` chunks por fuente y se combinan
         con el RRF:
             score_final = score_rrf + peso / (k_rrf + posición_rerank)
-        `peso` sale de [rerank] (0.05 por defecto). Si no se rerankea, `score_rerank` y
+        `peso` sale de [rerank] del toml. Si no se rerankea, `score_rerank` y
         `score_final` son None.
         """
         fuentes = self._resolver_fuentes(source)
-        # Si no se pasa k_rrf, manda [rrf] k del toml (o 60).
-        k_rrf = self.k_rrf if k_rrf is None else k_rrf
         parametros_rerank = ParametrosRerank.desde_config(
             self.config,
             modelo=rerank_modelo,
@@ -293,8 +288,10 @@ class BuscadorHibrido:
         limite_por_bloque = max(top, parametros_rerank.candidatos) if rerank else top
 
         chunks = self._cargar_chunks(fuentes)
-        rankings = self._construir_rankings(consulta, fuentes, modo, prefijos, candidatos)
-        bloques = self._construir_bloques(rankings, fuentes, source, limite_por_bloque, k_rrf)
+        rankings = self._construir_rankings(consulta, fuentes, modo, prefijos, candidatos_por_ranking)
+        bloques = {
+            fuente: self._fusionar(rankings, fuente, limite_por_bloque) for fuente in fuentes
+        }
 
         puntuaciones_rerank = (
             self._puntuar_con_rerank(consulta, bloques, chunks, parametros_rerank)
@@ -305,11 +302,11 @@ class BuscadorHibrido:
         resultados: dict[str, list[dict]] = {}
         for nombre_bloque, ranking_fusionado in bloques.items():
             if rerank:
-                ranking_ordenado = ordenar(
+                ranking_ordenado = combinar_con_rrf(
                     ranking_fusionado,
                     puntuaciones_rerank,
                     peso=parametros_rerank.peso,
-                    k=k_rrf,
+                    k=self.k_rrf,
                 )
             else:
                 ranking_ordenado = [
@@ -427,39 +424,16 @@ class BuscadorHibrido:
     def _fusionar(
         self,
         rankings: dict[tuple[str, str], list[str]],
-        fuentes_incluidas: list[str],
+        fuente: str,
         limite: int,
-        k_rrf: int,
     ) -> list[tuple[str, float]]:
-        """Fusiona con RRF los rankings de las fuentes indicadas."""
-        rankings_incluidos = {
+        """Fusiona con RRF los rankings (BM25 y denso) de UNA fuente."""
+        rankings_fuente = {
             clave: ranking
             for clave, ranking in rankings.items()
-            if clave[0] in fuentes_incluidas and ranking
+            if clave[0] == fuente and ranking
         }
-        return rrf(rankings_incluidos, k=k_rrf, pesos=self.pesos_rrf)[:limite]
-
-    def _construir_bloques(
-        self,
-        rankings: dict[tuple[str, str], list[str]],
-        fuentes: list[str],
-        source: str,
-        limite_por_bloque: int,
-        k_rrf: int,
-    ) -> dict[str, list[tuple[str, float]]]:
-        """Construye los bloques de salida (book, script y global si aplica)."""
-        bloques = {
-            fuente: self._fusionar(rankings, [fuente], limite_por_bloque, k_rrf)
-            for fuente in fuentes
-        }
-        if source == "ambos":
-            bloques["global"] = self._fusionar(
-                rankings,
-                fuentes,
-                limite_por_bloque,
-                k_rrf,
-            )
-        return bloques
+        return rrf(rankings_fuente, k=self.k_rrf, pesos=self.pesos_rrf)[:limite]
 
     def _puntuar_con_rerank(
         self,
@@ -468,7 +442,7 @@ class BuscadorHibrido:
         chunks: dict[str, dict],
         parametros: ParametrosRerank,
     ) -> dict[str, float]:
-        """Puntúa con el cross-encoder todos los chunks candidatos de los bloques."""
+        """Puntúa con el cross-encoder los chunks candidatos de todas las fuentes."""
         chunk_ids_unicos = sorted(
             {chunk_id for ranking in bloques.values() for chunk_id, _ in ranking}
         )
@@ -491,12 +465,12 @@ class BuscadorHibrido:
         rankings: dict[tuple[str, str], list[str]],
         chunks: dict[str, dict],
     ) -> dict:
-        """Convierte un chunk en el diccionario que consume la CLI y los tests."""
+        """Convierte un chunk en el diccionario de resultado (lo usan responder.py, la
+        evaluación y la línea de comandos)."""
         chunk = chunks[chunk_id]
         return {
             "chunk_id": chunk_id,
             "source": chunk["source"],
-            "titulo": titulo_de_chunk(chunk_id),
             "text": chunk["text"],
             "score": score_rrf,
             "score_rerank": score_rerank,
@@ -513,40 +487,6 @@ class BuscadorHibrido:
 
 
 # =============================================================================
-# API PÚBLICA
-# =============================================================================
-
-def buscar(
-    config: dict,
-    consulta: str,
-    top: int = 5,
-    candidatos: int = CANDIDATOS_POR_DEFECTO,
-    modo: str = "hibrido",
-    source: str = "ambos",
-    prefijos: tuple[str, ...] = (),
-    k_rrf: int | None = None,
-    rerank: bool = False,
-    rerank_candidatos: int | None = None,
-    rerank_modelo: str | None = None,
-    rerank_peso: float | None = None,
-) -> dict[str, list[dict]]:
-    """Punto de entrada compatible con el resto del proyecto."""
-    return BuscadorHibrido(config).buscar(
-        consulta,
-        top=top,
-        candidatos=candidatos,
-        modo=modo,
-        source=source,
-        prefijos=prefijos,
-        k_rrf=k_rrf,
-        rerank=rerank,
-        rerank_candidatos=rerank_candidatos,
-        rerank_modelo=rerank_modelo,
-        rerank_peso=rerank_peso,
-    )
-
-
-# =============================================================================
 # LÍNEA DE COMANDOS
 # =============================================================================
 
@@ -556,10 +496,10 @@ def main() -> None:
     parser.add_argument("--config", default="src/config/embeddings.toml")
     parser.add_argument("--top", type=int, default=3, help="Resultados por bloque de salida")
     parser.add_argument(
-        "--candidatos",
+        "--candidatos-por-ranking",
         type=int,
-        default=CANDIDATOS_POR_DEFECTO,
-        help="Candidatos de cada ranking",
+        default=CANDIDATOS_POR_RANKING,
+        help="Chunks que aporta cada ranking (BM25 o denso) antes de fusionar",
     )
     parser.add_argument("--modo", choices=["hibrido", "bm25", "denso"], default="hibrido")
     parser.add_argument(
@@ -583,7 +523,7 @@ def main() -> None:
         "--rerank-candidatos",
         type=int,
         default=None,
-        help="Chunks que se puntúan por bloque (por defecto, [rerank].candidatos)",
+        help="Chunks que se puntúan por fuente (por defecto, [rerank].candidatos)",
     )
     parser.add_argument(
         "--rerank-modelo",
@@ -598,11 +538,10 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    resultados = buscar(
-        cargar_toml(args.config),
+    resultados = BuscadorHibrido(cargar_toml(args.config)).buscar(
         args.consulta,
         top=args.top,
-        candidatos=args.candidatos,
+        candidatos_por_ranking=args.candidatos_por_ranking,
         modo=args.modo,
         source=args.source,
         prefijos=tuple(args.prefijo),
