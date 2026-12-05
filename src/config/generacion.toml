@@ -44,24 +44,6 @@ url = "http://localhost:11434"
 # La búsqueda es la misma en las dos: solo cambia cómo se le pregunta al LLM.
 modo = "una_llamada"
 
-# Formas de nombrar cada título en una pregunta (en minúsculas, apóstrofo recto). Si la
-# pregunta nombra alguna, la búsqueda se limita a ese título (generacion/filtros.py).
-# "second book" y "second film" filtran igual: el título entero, libro y guion.
-#   nombres: el título oficial. Se queda en la consulta: también es algo de la historia
-#            ("What is the Chamber of Secrets?")
-#   alias:   formas que solo sirven para filtrar. Se quitan de la consulta de búsqueda
-[titulos.hp1]
-nombres = ["philosopher's stone", "sorcerer's stone"]
-alias = ["hp1", "first book", "first film", "first movie"]
-
-[titulos.hp2]
-nombres = ["chamber of secrets"]
-alias = ["hp2", "second book", "second film", "second movie"]
-
-[titulos.hp3]
-nombres = ["prisoner of azkaban"]
-alias = ["hp3", "third book", "third film", "third movie"]
-
 [contexto]
 # Chunks que se mandan al LLM de CADA fuente (libro y guion), tomados de su propio
 # ranking híbrido. Con 3 son 6 fragmentos de ~300 tokens, unos 2.000 tokens por pregunta.
@@ -73,37 +55,4 @@ por_source = 8
 rerank = false
 
 # Configuración de la recuperación (índices, k del RRF...).
-config_embeddings = "src/config/embeddings.toml"
-
-[reformulacion]
-# Capa OPCIONAL: un LLM reescribe la pregunta ANTES de buscar, para que BM25 y los
-# embeddings densos encuentren mejor los pasajes (experimento E16 del plan).
-# Explicación completa y cómo medirla: doc/reformulacion.md
-#
-# false = BASELINE: el sistema funciona exactamente como antes de añadir esta capa.
-# Para comparar no hace falta tocar esto: el script de evaluación y --comparar activan
-# la capa por su cuenta; sirve para decidir el comportamiento por defecto de preguntar.py.
-activa = false
-
-# "conservadora": solo reescribe (erratas, jerga, pregunta autocontenida), sin añadir datos.
-# "expandida": además añade hasta 6 palabras clave (sinónimos, nombres implícitos...).
-variante = "conservadora"
-
-# "reemplazar": el buscador recibe solo la reformulación.
-# "concatenar": recibe "pregunta original + reformulación" (no pierde ninguna palabra original).
-combinar = "reemplazar"
-
-# Modelo de Ollama que reformula. "" = el mismo que el generador ([ollama] modelo).
-# Un modelo distinto obliga a Ollama a cargar los dos en memoria; con una sola GPU pequeña,
-# mejor dejarlo vacío.
-modelo = ""
-
-# Tope de tokens de la reformulación y de palabras aceptadas. Si el LLM se pasa del tope de
-# palabras (suele significar que está contestando en vez de reformular), se usa la pregunta
-# original y se anota como fallback.
-max_tokens = 96
-max_palabras = 60
-
-# Qué pregunta ve el LLM GENERADOR: "original" (recomendado para comparar: el único cambio
-# entre baseline y reformulación son los chunks recuperados) o "reformulada".
-pregunta_en_prompt = "original"
+config_recuperacion = "src/config/recuperacion.toml"

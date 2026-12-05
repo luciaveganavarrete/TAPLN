@@ -15,19 +15,52 @@ CÓMO SE COMBINA
         score_final = score_rrf + peso / (k + posición_rerank)
 
     Con peso=0 queda el RRF puro; con peso=1 el reranker vale como un ranking
-    BM25/denso completo. El valor por defecto (0.05) solo desempata e inclina.
+    BM25/denso completo. El valor actual del toml (0.05) solo desempata e inclina.
 
 USO
-    Lo usa buscar.py cuando se pasa --rerank. El modelo se carga una sola vez por
-    proceso gracias a lru_cache.
+    Lo usa buscar.py cuando se pide rerank (--rerank en la línea de comandos o
+    rerank = true en generacion.toml). El modelo se carga una sola vez por proceso
+    gracias a lru_cache. Todos los parámetros salen de [rerank] en recuperacion.toml.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import lru_cache
 
 # (chunk_id, score_rrf, score_rerank, score_final)
 ResultadoOrdenado = tuple[str, float, float, float]
+
+
+@dataclass(frozen=True)
+class ParametrosRerank:
+    """Parámetros resueltos del cross-encoder para una búsqueda."""
+
+    modelo: str
+    candidatos: int
+    batch_size: int
+    max_length: int
+    peso: float
+
+    @classmethod
+    def desde_config(
+        cls,
+        config: dict,
+        *,
+        modelo: str | None = None,
+        candidatos: int | None = None,
+        peso: float | None = None,
+    ) -> "ParametrosRerank":
+        """Los valores de [rerank] en recuperacion.toml, con los que se cambien desde la
+        línea de comandos (modelo, candidatos, peso) por encima."""
+        seccion = config["rerank"]
+        return cls(
+            modelo=modelo or seccion["modelo"],
+            candidatos=int(candidatos if candidatos is not None else seccion["candidatos"]),
+            batch_size=int(seccion["batch_size"]),
+            max_length=int(seccion["max_length"]),
+            peso=float(peso if peso is not None else seccion["peso"]),
+        )
 
 
 @lru_cache(maxsize=None)
@@ -47,8 +80,8 @@ def puntuar(
     textos: list[str],
     *,
     modelo: str,
-    batch_size: int = 16,
-    max_length: int = 512,
+    batch_size: int,
+    max_length: int,
 ) -> list[float]:
     """Devuelve un score de relevancia por cada texto (más alto = más relevante).
 
@@ -67,12 +100,12 @@ def puntuar(
     return scores.tolist()
 
 
-def ordenar(
+def combinar_con_rrf(
     candidatos_rrf: list[tuple[str, float]],
     puntuaciones_rerank: dict[str, float],
     *,
-    peso: float = 0.05,
-    k: int = 60,
+    peso: float,
+    k: int,
 ) -> list[ResultadoOrdenado]:
     """Combina RRF y reranker y devuelve (chunk_id, rrf, rerank, final).
 

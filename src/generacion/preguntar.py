@@ -4,8 +4,6 @@ USO (desde la raíz del proyecto, con Ollama en marcha)
     uv run python src/generacion/preguntar.py "What does Hagrid give Harry for his birthday?"
     uv run python src/generacion/preguntar.py "..." --contextos     # chunks enteros enviados
     uv run python src/generacion/preguntar.py "..." --guardar datos/respuestas.jsonl
-    uv run python src/generacion/preguntar.py "..." --reformular     # un LLM reescribe la pregunta antes de buscar
-    uv run python src/generacion/preguntar.py "..." --comparar       # baseline y reformulación, una tras otra
     uv run python src/generacion/preguntar.py                        # modo interactivo
 
 Sin pregunta entra en modo interactivo: escribes una pregunta tras otra y se responde cada
@@ -18,12 +16,10 @@ que las respuestas estén en la caché), y carga el modelo de embeddings para la
 que los primeros segundos son de carga. Con "por_fuente" se enseña también lo que respondió
 cada fuente antes de compararlas. El modelo se elige en src/config/generacion.toml.
 
-REFORMULACIÓN (opcional, ver doc/reformulacion.md)
-    --reformular        fuerza la capa de reformulación aunque [reformulacion] activa = false
-    --sin-reformular    la desactiva aunque activa = true
-    --comparar          responde la pregunta dos veces (baseline y con reformulación) y
-                        enseña las dos respuestas y qué chunks cambian
-Sin ninguna de las tres, manda [reformulacion] activa de generacion.toml (false por defecto).
+REFORMULACIÓN
+    Es parte de la búsqueda: se activa o desactiva con [reformulacion] activa de
+    recuperacion.toml (ver busqueda/reformular.py). Solo cambia el texto con el que se busca;
+    el LLM que responde recibe siempre la pregunta original.
 """
 
 from __future__ import annotations
@@ -37,7 +33,7 @@ SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
 
 from comun.archivos import cargar_toml  # noqa: E402
-from generacion.llm import ErrorLLM  # noqa: E402
+from comun.llm import ErrorLLM  # noqa: E402
 from generacion.responder import Respondedor  # noqa: E402
 
 # Lo que se escribe en el modo interactivo para terminar.
@@ -132,15 +128,6 @@ def imprimir_contextos(contextos: list[dict]) -> None:
         print(chunk["text"].strip())
 
 
-def reformular_segun_args(args: argparse.Namespace) -> bool | None:
-    """True/False si se forzó en la línea de comandos; None = lo que diga generacion.toml."""
-    if args.reformular:
-        return True
-    if args.sin_reformular:
-        return False
-    return None
-
-
 def guardar(resultado: dict, args: argparse.Namespace) -> None:
     """Añade el resultado al JSONL si se pidió --guardar."""
     if args.guardar:
@@ -151,35 +138,9 @@ def guardar(resultado: dict, args: argparse.Namespace) -> None:
         print(f"\nGuardado en {destino}")
 
 
-def comparar_e_imprimir(respondedor: Respondedor, pregunta: str, args: argparse.Namespace) -> None:
-    """Responde con y sin reformulación y resume en qué cambian los chunks recuperados."""
-    base = respondedor.responder(pregunta, reformular=False)
-    nueva = respondedor.responder(pregunta, reformular=True)
-
-    print("\n" + "=" * 70 + "\nBASELINE (sin reformular)\n" + "=" * 70)
-    imprimir(base, args.contextos)
-    print("\n" + "=" * 70 + "\nCON REFORMULACIÓN\n" + "=" * 70)
-    imprimir(nueva, args.contextos)
-
-    ids_base = [c["chunk_id"] for c in base["contexts"]]
-    ids_nueva = [c["chunk_id"] for c in nueva["contexts"]]
-    print("\n" + "=" * 70 + "\nQUÉ CAMBIA EN LOS CHUNKS ENVIADOS AL MODELO\n" + "=" * 70)
-    print(f"Solo en baseline:      {', '.join(i for i in ids_base if i not in ids_nueva) or '(nada)'}")
-    print(f"Solo con reformulación: {', '.join(i for i in ids_nueva if i not in ids_base) or '(nada)'}")
-    print(f"En los dos:            {len([i for i in ids_base if i in ids_nueva])} de {len(ids_base)}")
-
-    for resultado, etiqueta in ((base, "baseline"), (nueva, "reformulacion")):
-        resultado["brazo"] = etiqueta
-        guardar(resultado, args)
-
-
 def responder_e_imprimir(respondedor: Respondedor, pregunta: str, args: argparse.Namespace) -> None:
     """Responde una pregunta, la muestra y, si se pidió, la añade al JSONL."""
-    if args.comparar:
-        comparar_e_imprimir(respondedor, pregunta, args)
-        return
-
-    resultado = respondedor.responder(pregunta, reformular=reformular_segun_args(args))
+    resultado = respondedor.responder(pregunta)
     imprimir(resultado, args.contextos)
     guardar(resultado, args)
 
@@ -217,10 +178,6 @@ def main() -> None:
     parser.add_argument("--config", default="src/config/generacion.toml")
     parser.add_argument("--contextos", action="store_true", help="Muestra los chunks enteros enviados al modelo")
     parser.add_argument("--guardar", default=None, help="Añade el resultado a este JSONL")
-    grupo = parser.add_mutually_exclusive_group()
-    grupo.add_argument("--reformular", action="store_true", help="Reformula la pregunta con un LLM antes de buscar")
-    grupo.add_argument("--sin-reformular", action="store_true", help="No reformula (baseline), aunque generacion.toml lo active")
-    grupo.add_argument("--comparar", action="store_true", help="Responde con y sin reformulación y compara")
     args = parser.parse_args()
 
     respondedor = Respondedor(cargar_toml(args.config))
