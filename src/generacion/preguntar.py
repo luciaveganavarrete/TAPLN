@@ -18,7 +18,7 @@ cada fuente antes de compararlas. El modelo se elige en src/config/generacion.to
 
 REFORMULACIÓN
     Es parte de la búsqueda: se activa o desactiva con [reformulacion] activa de
-    embeddings.toml (ver busqueda/reformular.py). Solo cambia el texto con el que se busca;
+    recuperacion.toml (ver busqueda/reformular.py). Solo cambia el texto con el que se busca;
     el LLM que responde recibe siempre la pregunta original.
 """
 

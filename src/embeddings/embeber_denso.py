@@ -15,7 +15,7 @@ SALIDAS (datos/embeddings/, una pareja por source)
     <source>_densos.json : modelo, prefijos usados, dimension y chunk_ids
                            (chunk_ids[i] es el chunk de la fila i de la matriz)
 
-CONFIGURACIÓN (embeddings.toml)
+CONFIGURACIÓN (recuperacion.toml)
     [denso]
     modelo = "BAAI/bge-base-en-v1.5"
     batch_size = 32
@@ -23,7 +23,7 @@ CONFIGURACIÓN (embeddings.toml)
     prefijo_documento = ""          # opcional; e5 y nomic lo necesitan (ver abajo)
 
 USO (desde la raíz del proyecto)
-    python src/embeddings/embeber_denso.py --config src/config/embeddings.toml
+    python src/embeddings/embeber_denso.py --config src/config/recuperacion.toml
     python src/embeddings/embeber_denso.py --source book
 
 IMPORTANTE: si cambias de modelo (o de prefijo de documento), borra antes los
@@ -66,7 +66,7 @@ class ParametrosDenso:
         """
         parametros = config.get("denso", {})
         if "modelo" not in parametros:
-            sys.exit("Falta [denso] modelo = ... en embeddings.toml")
+            sys.exit("Falta [denso] modelo = ... en recuperacion.toml")
 
         return cls(
             nombre_modelo=parametros["modelo"],
@@ -206,7 +206,7 @@ def embeber_denso(config: dict, source: str | None = None) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Genera los embeddings densos por source.")
-    parser.add_argument("--config", default="src/config/embeddings.toml")
+    parser.add_argument("--config", default="src/config/recuperacion.toml")
     parser.add_argument("--source", default=None, choices=["book", "script"])
     args = parser.parse_args()
     embeber_denso(cargar_toml(args.config), source=args.source)

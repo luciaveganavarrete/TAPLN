@@ -57,7 +57,7 @@ from generacion.prompt import (  # noqa: E402
     validar_citas,
 )
 
-CONFIG_EMBEDDINGS_POR_DEFECTO = "src/config/embeddings.toml"
+CONFIG_RECUPERACION_POR_DEFECTO = "src/config/recuperacion.toml"
 POR_SOURCE_POR_DEFECTO = 3
 
 # Campos de cada chunk que se guardan en la salida (el resto no hace falta).
@@ -67,9 +67,9 @@ CAMPOS_CONTEXTO = ("chunk_id", "source", "text", "score", "rank_bm25", "rank_den
 class Respondedor:
     """Recuperación + generación con un buscador y una configuración fijos."""
 
-    def __init__(self, config: dict, config_embeddings: dict | None = None):
-        """`config` es generacion.toml; `config_embeddings` es embeddings.toml ya cargado
-        (si no se pasa, se lee la ruta de [contexto] config_embeddings)."""
+    def __init__(self, config: dict, config_recuperacion: dict | None = None):
+        """`config` es generacion.toml; `config_recuperacion` es recuperacion.toml ya cargado
+        (si no se pasa, se lee la ruta de [contexto] config_recuperacion)."""
         self.config = config
         seccion = config.get("contexto", {})
         self.por_source = int(seccion.get("por_source", POR_SOURCE_POR_DEFECTO))
@@ -78,16 +78,16 @@ class Respondedor:
         # Estrategia de generación ([estrategia] modo). Sin la sección, la original.
         self.modo = config.get("estrategia", {}).get("modo", "una_llamada")
 
-        if config_embeddings is None:
-            ruta = seccion.get("config_embeddings", CONFIG_EMBEDDINGS_POR_DEFECTO)
-            config_embeddings = cargar_toml(ruta)
-        self.buscador = BuscadorHibrido(config_embeddings)
+        if config_recuperacion is None:
+            ruta = seccion.get("config_recuperacion", CONFIG_RECUPERACION_POR_DEFECTO)
+            config_recuperacion = cargar_toml(ruta)
+        self.buscador = BuscadorHibrido(config_recuperacion)
 
     def responder(self, pregunta: str) -> dict:
         """Responde una pregunta y devuelve el dict descrito en la cabecera del módulo.
 
         La búsqueda reformula la pregunta o no según [reformulacion] activa de
-        embeddings.toml: aquí no se decide nada de eso."""
+        recuperacion.toml: aquí no se decide nada de eso."""
         # Si una fuente se queda sin pasajes (p. ej. por un filtro de capítulo), su bloque
         # llega vacío al prompt y es el LLM quien se abstiene, igual en las dos estrategias.
         busqueda = self.buscador.buscar_pregunta(

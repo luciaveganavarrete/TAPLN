@@ -55,11 +55,11 @@ def leer_testset(ruta: Path, split: str) -> list[dict]:
     return [r for r in registros if r.get("split", "dev") == split]
 
 
-def unidades_de_chunks(config_embeddings: dict) -> dict[str, set[str]]:
+def unidades_de_chunks(config_recuperacion: dict) -> dict[str, set[str]]:
     """{chunk_id: {unit_id, ...}} de todos los chunks (libro y guion)."""
     mapa = {}
-    for fuente in config_embeddings.get("sources", ["book", "script"]):
-        for chunk in chunks_por_source(config_embeddings, fuente):
+    for fuente in config_recuperacion.get("sources", ["book", "script"]):
+        for chunk in chunks_por_source(config_recuperacion, fuente):
             mapa[chunk["chunk_id"]] = set(chunk["unit_ids"])
     return mapa
 

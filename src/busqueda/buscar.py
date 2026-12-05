@@ -32,7 +32,7 @@ SALIDA
     uno con su propio ranking fusionado. Si se pide una sola fuente, solo aparece su bloque.
 
 CONFIGURACIÓN
-    Todo sale del bloque BÚSQUEDA de embeddings.toml ([rrf], [rerank], [filtros],
+    Todo sale del bloque BÚSQUEDA de recuperacion.toml ([rrf], [rerank], [filtros],
     [reformulacion]): el
     código no tiene valores por defecto propios, así que si falta algo se avisa en vez de
     usar en silencio otro valor.
@@ -93,7 +93,7 @@ def pesos_rrf_de_config(config: dict) -> dict[tuple[str, str], float]:
         pesos_fuente = pesos_toml.get(fuente, {})
         if set(pesos_fuente) != set(TIPOS_RANKING):
             sys.exit(
-                f"embeddings.toml [rrf.pesos.{fuente}]: tiene que tener exactamente "
+                f"recuperacion.toml [rrf.pesos.{fuente}]: tiene que tener exactamente "
                 f"{', '.join(TIPOS_RANKING)} (tiene: {', '.join(pesos_fuente) or 'nada'})"
             )
         for tipo_ranking, valor in pesos_fuente.items():
@@ -526,7 +526,7 @@ class BuscadorHibrido:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Búsqueda híbrida BM25 + densa con RRF.")
     parser.add_argument("consulta")
-    parser.add_argument("--config", default="src/config/embeddings.toml")
+    parser.add_argument("--config", default="src/config/recuperacion.toml")
     parser.add_argument("--top", type=int, default=3, help="Resultados por bloque de salida")
     parser.add_argument(
         "--candidatos-por-ranking",

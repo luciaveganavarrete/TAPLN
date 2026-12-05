@@ -12,7 +12,7 @@ IDEA
 
     Es un paso de la BÚSQUEDA: solo cambia el texto con el que se busca. El LLM que
     responde recibe siempre la pregunta original. Lo llama BuscadorHibrido.buscar_pregunta
-    (busqueda/buscar.py) y se configura en [reformulacion] de embeddings.toml.
+    (busqueda/buscar.py) y se configura en [reformulacion] de recuperacion.toml.
 
     Es OPCIONAL y está apagada por defecto ([reformulacion] activa = false): con ella
     apagada el sistema se comporta exactamente como antes (ese es el baseline con el
@@ -114,7 +114,7 @@ FORMAS_COMBINAR = ("reemplazar", "concatenar")
 
 @dataclass(frozen=True)
 class ParametrosReformulacion:
-    """Configuración resuelta de [reformulacion] de embeddings.toml."""
+    """Configuración resuelta de [reformulacion] de recuperacion.toml."""
 
     activa: bool
     variante: str

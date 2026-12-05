@@ -20,7 +20,7 @@ SALIDAS (datos/embeddings/, una pareja por source)
                                 val = peso BM25 de cada término en ese chunk
 
 USO (desde la raíz del proyecto)
-    python src/embeddings/embeber_bm25.py --config src/config/embeddings.toml
+    python src/embeddings/embeber_bm25.py --config src/config/recuperacion.toml
     python src/embeddings/embeber_bm25.py --source book
 """
 
@@ -329,7 +329,7 @@ def embeber_bm25(config: dict, source: str | None = None) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Genera los índices BM25 por source.")
-    parser.add_argument("--config", default="src/config/embeddings.toml")
+    parser.add_argument("--config", default="src/config/recuperacion.toml")
     parser.add_argument("--source", default=None, choices=["book", "script"])
     args = parser.parse_args()
     embeber_bm25(cargar_toml(args.config), source=args.source)

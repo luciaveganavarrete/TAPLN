@@ -20,7 +20,7 @@ CÓMO SE COMBINA
 USO
     Lo usa buscar.py cuando se pide rerank (--rerank en la línea de comandos o
     rerank = true en generacion.toml). El modelo se carga una sola vez por proceso
-    gracias a lru_cache. Todos los parámetros salen de [rerank] en embeddings.toml.
+    gracias a lru_cache. Todos los parámetros salen de [rerank] en recuperacion.toml.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ class ParametrosRerank:
         candidatos: int | None = None,
         peso: float | None = None,
     ) -> "ParametrosRerank":
-        """Los valores de [rerank] en embeddings.toml, con los que se cambien desde la
+        """Los valores de [rerank] en recuperacion.toml, con los que se cambien desde la
         línea de comandos (modelo, candidatos, peso) por encima."""
         seccion = config["rerank"]
         return cls(

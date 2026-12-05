@@ -13,7 +13,7 @@ LO QUE HACE ADEMÁS DE LLAMAR AL MODELO
 
 CONFIGURACIÓN: cada módulo le pasa la suya, con dos secciones: [ollama] (modelo y url) y
 [llm] (temperatura, max_tokens, num_ctx...). La generación usa las de generacion.toml; la
-reformulación monta las suyas a partir de [reformulacion] de embeddings.toml.
+reformulación monta las suyas a partir de [reformulacion] de recuperacion.toml.
 
 REQUISITO: Ollama en marcha y el modelo descargado (`ollama list` debe mostrarlo con el
 mismo nombre que el modelo configurado).

@@ -55,4 +55,4 @@ por_source = 8
 rerank = false
 
 # Configuración de la recuperación (índices, k del RRF...).
-config_embeddings = "src/config/embeddings.toml"
+config_recuperacion = "src/config/recuperacion.toml"
