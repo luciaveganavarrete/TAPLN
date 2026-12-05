@@ -64,7 +64,6 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
-sys.path.append(str(SRC / "embeddings"))
 
 from comun.archivos import cargar_toml, escribir_jsonl, leer_jsonl  # noqa: E402
 from evaluacion.metricas import (  # noqa: E402

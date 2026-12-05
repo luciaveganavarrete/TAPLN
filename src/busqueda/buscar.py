@@ -30,11 +30,11 @@ SALIDA
 Requiere haber ejecutado antes embeber_bm25.py y embeber_denso.py.
 
 USO (desde la raíz del proyecto)
-    python src/embeddings/buscar.py "What does Hagrid give Harry for his birthday?"
-    python src/embeddings/buscar.py "the gamekeeper's gift" --modo denso
-    python src/embeddings/buscar.py "Hagrid" --source book --top 5
-    python src/embeddings/buscar.py "Dursleys" --prefijo hp1:book:ch01 --candidatos 50
-    python src/embeddings/buscar.py "the gamekeeper's gift" --rerank
+    python src/busqueda/buscar.py "What does Hagrid give Harry for his birthday?"
+    python src/busqueda/buscar.py "the gamekeeper's gift" --modo denso
+    python src/busqueda/buscar.py "Hagrid" --source book --top 5
+    python src/busqueda/buscar.py "Dursleys" --prefijo hp1:book:ch01 --candidatos 50
+    python src/busqueda/buscar.py "the gamekeeper's gift" --rerank
 """
 
 from __future__ import annotations
@@ -54,13 +54,13 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from comun.archivos import cargar_toml, leer_jsonl  # noqa: E402
 from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
-from embeber_bm25 import (  # noqa: E402
+from busqueda.rerank import ordenar, puntuar  # noqa: E402
+from embeddings.embeber_bm25 import (  # noqa: E402
     leer_vocabulario,
     similitud,
     tokenizar,
     vectorizar_consulta,
 )
-from rerank import ordenar, puntuar  # noqa: E402
 
 
 CANDIDATOS_POR_DEFECTO = 30

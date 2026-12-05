@@ -4,7 +4,7 @@ QUÉ HACE
     "In chapter 1, where do the Dursleys live?"
         extraer_prefijos(pregunta, ["hp1"]) -> ("hp1:book:ch01",)
         quitar_filtros(pregunta)            -> "In , where do the Dursleys live?"
-    El buscador (embeddings/buscar.py) se queda solo con los chunks cuyo id empieza por alguno
+    El buscador (busqueda/buscar.py) se queda solo con los chunks cuyo id empieza por alguno
     de los prefijos. Sin capítulo ni escena, los prefijos son () y no se filtra nada.
     Si la pregunta nombra un título ("in the Chamber of Secrets", "the second film"), solo se
     busca en ese título: "hp2:" si no hay capítulo ni escena, o "hp2:book:ch01" si los hay.

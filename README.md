@@ -185,7 +185,7 @@ denso, **borra antes los `<source>_densos.*`** para no mezclar un `.npy` viejo c
 ### Paso 5. Búsqueda híbrida
 
 ```bash
-python src/embeddings/buscar.py "What does Hagrid give Harry for his birthday?"
+python src/busqueda/buscar.py "What does Hagrid give Harry for his birthday?"
 ```
 
 Lanza la consulta a los cuatro rankings (BM25 `book`, BM25 `script`, denso `book`,
@@ -233,17 +233,17 @@ Ejemplos:
 
 ```bash
 # comparar buscadores en una pregunta concreta
-python src/embeddings/buscar.py "the gamekeeper's gift" --modo bm25
-python src/embeddings/buscar.py "the gamekeeper's gift" --modo denso
+python src/busqueda/buscar.py "the gamekeeper's gift" --modo bm25
+python src/busqueda/buscar.py "the gamekeeper's gift" --modo denso
 
 # acotar a un libro y a un tipo de texto
-python src/embeddings/buscar.py "Hagrid" --source book --titulo hp1 --top 5
+python src/busqueda/buscar.py "Hagrid" --source book --titulo hp1 --top 5
 
 # inclinar los tres bloques con el cross-encoder
-python src/embeddings/buscar.py "the gamekeeper's gift" --rerank
+python src/busqueda/buscar.py "the gamekeeper's gift" --rerank
 
 # darle más peso al reranker (0 = RRF puro, 1 = un ranking más)
-python src/embeddings/buscar.py "the gamekeeper's gift" --rerank --rerank-peso 0.25
+python src/busqueda/buscar.py "the gamekeeper's gift" --rerank --rerank-peso 0.25
 
 # prueba rápida del reranking (descarga el modelo la primera vez)
 python src/embeddings/probar_rerank.py

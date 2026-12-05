@@ -4,7 +4,7 @@ FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, cita
     0. (OPCIONAL, apagado por defecto) Un LLM reformula la pregunta para el buscador
        (generacion/reformular.py, [reformulacion] de generacion.toml). Con la capa apagada
        este paso no existe y el sistema es el baseline de siempre.
-    1. BuscadorHibrido (embeddings/buscar.py) devuelve los mejores chunks del libro y del
+    1. BuscadorHibrido (busqueda/buscar.py) devuelve los mejores chunks del libro y del
        guion por separado. Si la pregunta ORIGINAL nombra un título, un capítulo o una
        escena (generacion/filtros.py), solo busca ahí, y el capítulo o la escena se quitan de la consulta.
     2. Se quedan los `por_source` primeros de cada fuente ([contexto] de generacion.toml) y
@@ -45,12 +45,9 @@ from dataclasses import asdict
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent
-# buscar.py importa a sus vecinos (embeber_bm25, rerank) por nombre de módulo, así que
-# hacen falta src/ y src/embeddings/ en el path (ver mejora 14 de doc/a-futuro.md).
 sys.path.append(str(SRC))
-sys.path.append(str(SRC / "embeddings"))
 
-from buscar import BuscadorHibrido  # noqa: E402
+from busqueda.buscar import BuscadorHibrido  # noqa: E402
 from comun.archivos import cargar_toml  # noqa: E402
 from generacion.llm import RespuestaLLM, generar  # noqa: E402
 from generacion.prompt import (  # noqa: E402
