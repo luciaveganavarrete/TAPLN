@@ -49,7 +49,15 @@ prefijo_consulta = "Represent this sentence for searching relevant passages: "
 # =============================================================================
 # BÚSQUEDA (busqueda/buscar.py)
 # Cambiar algo de aquí NO obliga a reindexar: se puede experimentar directamente.
+# Lo que hace el SISTEMA al buscar (preguntar.py) sale de aquí: el modo de [busqueda] y
+# el "activa" de [filtros], [rerank] y [reformulacion]. La evaluación no los lee: cada
+# experimento los fija con sus opciones (evaluar_recuperacion.py). Al terminar los
+# experimentos, aquí se escribe lo que haya ganado.
 # =============================================================================
+
+[busqueda]
+# Qué rankings se usan: "bm25", "denso" o "hibrido" (los dos, fusionados con RRF).
+modo = "hibrido"
 
 [rrf]
 # Reciprocal Rank Fusion: cada ranking aporta  peso / (k + posición)  a cada chunk.
@@ -69,9 +77,11 @@ bm25  = 1.0
 denso = 1.0
 
 [rerank]
-# Cross-encoder que inclina el top-N ya fusionado con RRF. Es opcional: solo se usa con
-# --rerank en buscar.py o con rerank = true en [contexto] de generacion.toml.
-# No es un LLM: es un BERT pequeño y viable en CPU.
+# Cross-encoder que inclina el top-N ya fusionado con RRF. No es un LLM: es un BERT
+# pequeño y viable en CPU. Desde la terminal, buscar.py lo usa con --rerank.
+# Reordenar con el cross-encoder antes de elegir. Desactivado: con la pregunta de prueba
+# no ayudó (ver mejora 11 de doc/a-futuro.md). Se decide en los experimentos.
+activa = false
 modelo = "cross-encoder/ms-marco-MiniLM-L6-v2"
 # Chunks de cada fuente (book y script) que se puntúan antes de cortar a --top.
 candidatos = 10
@@ -111,22 +121,27 @@ modelo = "qwen2.5:14b"
 max_tokens = 96
 max_palabras = 60
 
+[filtros]
+# Filtros de título, capítulo y escena que se leen en la pregunta (busqueda/filtros.py):
+# si la pregunta nombra alguno, la búsqueda se limita a ese título, capítulo o escena.
+activa = true
+
 # Formas de nombrar cada título en una pregunta (en minúsculas, apóstrofo recto). Si la
-# pregunta nombra alguna, la búsqueda se limita a ese título (busqueda/filtros.py).
+# pregunta nombra alguna, la búsqueda se limita a ese título.
 # "second book" y "second film" filtran igual: el título entero, libro y guion.
 #   nombres: el título oficial. Se queda en la consulta: también es algo de la historia
 #            ("What is the Chamber of Secrets?")
 #   alias:   formas que solo sirven para filtrar. Se quitan de la consulta de búsqueda.
 #            Si tienen varias palabras ("first book"), solo cuentan detrás de una
 #            preposición ("in the first book"): "the first book Lockhart signs" no filtra
-[filtros.hp1]
+[filtros.titulos.hp1]
 nombres = ["philosopher's stone", "sorcerer's stone"]
 alias = ["hp1", "first book", "first film", "first movie"]
 
-[filtros.hp2]
+[filtros.titulos.hp2]
 nombres = ["chamber of secrets"]
 alias = ["hp2", "second book", "second film", "second movie"]
 
-[filtros.hp3]
+[filtros.titulos.hp3]
 nombres = ["prisoner of azkaban"]
 alias = ["hp3", "third book", "third film", "third movie"]

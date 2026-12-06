@@ -51,9 +51,5 @@ modo = "una_llamada"
 # Subirlo da más información al modelo, pero también más ruido y más tokens (E8 del plan).
 por_source = 8
 
-# Reordenar con el cross-encoder antes de elegir. Desactivado: con la pregunta de prueba
-# no ayudó (ver mejora 11 de doc/a-futuro.md). Decidirlo con el dev set.
-rerank = false
-
 # Configuración de la recuperación (índices, k del RRF...).
 config_recuperacion = "src/config/recuperacion.toml"

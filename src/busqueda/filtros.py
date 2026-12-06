@@ -13,9 +13,10 @@ QUÉ HACE
 DECISIONES
     - Solo filtran capítulos y escenas. Nombrar una fuente ("in the film script") no filtra:
       las preguntas comparativas nombran las dos (filtrar por fuente queda para más adelante).
-    - Las formas con las que se reconoce cada título están en recuperacion.toml [filtros]:
+    - Se activan con [filtros] activa de recuperacion.toml. Las formas con las que se
+      reconoce cada título están en [filtros.titulos]:
       "nombres" (el oficial) y "alias" ("second book", "hp2"...). "second book" y "second film"
-      filtran igual: el título entero, libro y guion. Sin esa sección no se reconoce ningún título.
+      filtran igual: el título entero, libro y guion.
     - Un alias de varias palabras ("first book") también es una expresión normal del inglés
       ("the first book Lockhart signs"), así que solo cuenta detrás de una preposición:
       "in the first book", "of the second film". Uno de una sola palabra ("hp2") no es

@@ -77,7 +77,6 @@ class Respondedor:
         self.config = config
         seccion = config.get("contexto", {})
         self.por_source = int(seccion.get("por_source", POR_SOURCE_POR_DEFECTO))
-        self.rerank = bool(seccion.get("rerank", False))
 
         # Estrategia de generación ([estrategia] modo). Sin la sección, la original.
         self.modo = config.get("estrategia", {}).get("modo", "una_llamada")
@@ -90,16 +89,12 @@ class Respondedor:
     def responder(self, pregunta: str) -> dict:
         """Responde una pregunta y devuelve el dict descrito en la cabecera del módulo.
 
-        La búsqueda reformula la pregunta o no según [reformulacion] activa de
-        recuperacion.toml: aquí no se decide nada de eso."""
+        Cómo se busca (modo, filtros, rerank y reformulación) lo decide recuperacion.toml:
+        aquí no se decide nada de eso."""
         # Si una fuente se queda sin pasajes (p. ej. por un filtro de capítulo), su bloque
         # llega vacío al prompt y es el LLM quien se abstiene, igual en las dos estrategias.
-        busqueda = self.buscador.buscar_pregunta(
-            pregunta,
-            top=self.por_source,
-            source="ambos",
-            rerank=self.rerank,
-        )
+        # Cómo se busca (modo, filtros, rerank, reformulación) lo decide recuperacion.toml.
+        busqueda = self.buscador.buscar_pregunta(pregunta, top=self.por_source, source="ambos")
         chunks_book = busqueda.bloques.get("book", [])
         chunks_script = busqueda.bloques.get("script", [])
 

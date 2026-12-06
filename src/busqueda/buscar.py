@@ -24,16 +24,19 @@ DOS FORMAS DE BUSCAR
     buscar_pregunta(pregunta)  la que usa el sistema. Antes de buscar, (1) reformula la
                                pregunta con un LLM si está activado (reformular.py) y
                                (2) lee en ella los filtros de título, capítulo o escena
-                               (filtros.py). Devuelve un ResultadoBusqueda.
-    buscar(consulta)           la búsqueda "a mano": la consulta tal cual, sin interpretar.
+                               (filtros.py), si están activados. El modo, los filtros, el
+                               rerank y la reformulación salen del toml salvo que se le
+                               indique otra cosa. Devuelve un ResultadoBusqueda.
+    buscar(consulta)           la búsqueda "a mano": la consulta tal cual, sin interpretar,
+                               con todo indicado explícitamente.
 
 SALIDA
     Los chunks van en {fuente: [resultado, ...]}: un bloque "book" y otro "script", cada
     uno con su propio ranking fusionado. Si se pide una sola fuente, solo aparece su bloque.
 
 CONFIGURACIÓN
-    Todo sale del bloque BÚSQUEDA de recuperacion.toml ([rrf], [rerank], [filtros],
-    [reformulacion]): el
+    Todo sale del bloque BÚSQUEDA de recuperacion.toml ([busqueda], [rrf], [rerank],
+    [filtros], [reformulacion]): el
     código no tiene valores por defecto propios, así que si falta algo se avisa en vez de
     usar en silencio otro valor.
 
@@ -66,6 +69,8 @@ from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
 from embeddings.embeber_bm25 import tokenizar  # noqa: E402
 
 
+# Qué rankings se pueden usar ([busqueda] modo del toml y --modo).
+MODOS = ("hibrido", "bm25", "denso")
 # Chunks que aporta cada ranking (BM25 o denso de una fuente) ANTES de fusionar.
 CANDIDATOS_POR_RANKING = 30
 # Caracteres del trozo de cada chunk que se enseña en la línea de comandos.
@@ -233,11 +238,17 @@ class BuscadorHibrido:
         self._indices_densos: dict[str, IndiceDenso] = {}
         self._chunks_por_fuente: dict[str, list[dict]] = {}
         self._huellas: dict[str, str] = {}
-        # Formas de nombrar cada título en una pregunta ([filtros] del toml, ver filtros.py).
-        # Sin la sección, las preguntas no filtran por título (por capítulo y escena, sí).
-        filtros = config.get("filtros", {})
-        self.nombres_titulos = {titulo: f.get("nombres", []) for titulo, f in filtros.items()}
-        self.alias_titulos = {titulo: f.get("alias", []) for titulo, f in filtros.items()}
+        # Lo que hace el sistema al buscar (bloque BÚSQUEDA del toml): buscar_pregunta() lo
+        # usa salvo que se le indique otra cosa, como hace la evaluación en cada experimento.
+        self.modo = config["busqueda"]["modo"]
+        if self.modo not in MODOS:
+            sys.exit(f"[busqueda] modo = {self.modo!r}: usa {list(MODOS)}")
+        self.filtros_activos = bool(config["filtros"]["activa"])
+        self.rerank_activo = bool(config["rerank"]["activa"])
+        # Formas de nombrar cada título en una pregunta ([filtros.titulos], ver filtros.py).
+        titulos = config["filtros"]["titulos"]
+        self.nombres_titulos = {titulo: f["nombres"] for titulo, f in titulos.items()}
+        self.alias_titulos = {titulo: f["alias"] for titulo, f in titulos.items()}
         # [reformulacion] del toml. El reformulador se crea la primera vez que hace falta:
         # así, sin reformular, no se necesita Ollama.
         self.parametros_reformulacion = ParametrosReformulacion.desde_config(config)
@@ -353,27 +364,34 @@ class BuscadorHibrido:
     def buscar_pregunta(
         self,
         pregunta: str,
+        top: int,
+        modo: str | None = None,
+        filtrar: bool | None = None,
+        rerank: bool | None = None,
         reformular: bool | None = None,
-        filtrar: bool = True,
         **opciones,
     ) -> ResultadoBusqueda:
         """Busca para una pregunta: reformula (si toca), aplica sus filtros y busca.
 
         1. Si toca, un LLM reescribe la pregunta (reformular.py): esa es la consulta.
-        2. Lee en la pregunta ORIGINAL los filtros de título, capítulo o escena
+        2. Si toca, lee en la pregunta ORIGINAL los filtros de título, capítulo o escena
            (filtros.py): la reformulación podría cambiarlos.
         3. Los quita de la consulta: con el filtro puesto, solo serían ruido.
         4. Llama a buscar() con esos prefijos.
 
-        `reformular`: None (por defecto) hace lo que diga [reformulacion] activa del toml;
-        True/False lo fuerza (para comparar con y sin reformulación).
-        `filtrar=False` busca sin filtros (para medir qué aportan). `opciones` son las de
-        buscar(): top, modo, rerank...
+        `top`: resultados por fuente. `modo`, `filtrar`, `rerank` y `reformular`: None (por
+        defecto) hace lo que diga el toml ([busqueda] modo y el "activa" de [filtros],
+        [rerank] y [reformulacion]); un valor lo fuerza, que es lo que hace la evaluación en
+        cada experimento. `opciones` son las demás de buscar(): source,
+        candidatos_por_ranking, rerank_peso...
         """
-        usar_reformulacion = (
-            self.parametros_reformulacion.activa if reformular is None else reformular
-        )
-        reformulacion = self._reformular(pregunta) if usar_reformulacion else None
+        modo = self.modo if modo is None else modo
+        filtrar = self.filtros_activos if filtrar is None else filtrar
+        rerank = self.rerank_activo if rerank is None else rerank
+        if reformular is None:
+            reformular = self.parametros_reformulacion.activa
+
+        reformulacion = self._reformular(pregunta) if reformular else None
         consulta = reformulacion.consulta if reformulacion else pregunta
 
         prefijos: tuple[str, ...] = ()
@@ -384,7 +402,7 @@ class BuscadorHibrido:
         if prefijos:
             todos_los_alias = [a for formas in self.alias_titulos.values() for a in formas]
             consulta = quitar_filtros(consulta, todos_los_alias)
-        bloques = self.buscar(consulta, prefijos=prefijos, **opciones)
+        bloques = self.buscar(consulta, top=top, modo=modo, rerank=rerank, prefijos=prefijos, **opciones)
         return ResultadoBusqueda(bloques, prefijos, consulta, reformulacion)
 
     def _reformular(self, pregunta: str) -> Reformulacion:
@@ -534,7 +552,7 @@ def main() -> None:
         default=CANDIDATOS_POR_RANKING,
         help="Chunks que aporta cada ranking (BM25 o denso) antes de fusionar",
     )
-    parser.add_argument("--modo", choices=["hibrido", "bm25", "denso"], default="hibrido")
+    parser.add_argument("--modo", choices=MODOS, default="hibrido")
     parser.add_argument(
         "--source",
         choices=["book", "script", "ambos"],
