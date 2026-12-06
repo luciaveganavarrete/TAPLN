@@ -1,8 +1,8 @@
 """Funciones compartidas por los scripts de evaluación: leer el test set y calcular métricas.
 
-Las usan los scripts de evaluación (evaluar_recuperacion.py y, más adelante,
+Las usan los scripts de evaluación (evaluar_recuperacion.py, comparar.py y, más adelante,
 evaluar_generacion.py). Están aquí, y no en uno de esos scripts, para que ningún script
-tenga que importar de otro.
+tenga que importar de otro. Todo es lógica pura salvo leer el test set y los chunks.
 """
 
 import math
@@ -14,10 +14,10 @@ from pathlib import Path
 import numpy as np
 
 from comun.archivos import leer_jsonl
-from comun.chunks import chunks_por_source
-from generacion.prompt import PATRON_CHUNK_ID
+from comun.chunks import PATRON_CHUNK_ID, chunks_por_source
 
-KS_POR_DEFECTO = (1, 3, 5, 8)
+# Ruta del test set (desde la raíz del proyecto) que usan por defecto los scripts de evaluación.
+TESTSET_POR_DEFECTO = "evaluacion/testset/testset.jsonl"
 
 
 # =============================================================================
@@ -103,6 +103,41 @@ def evaluar_ranking(
         "hit": {k: int(any(r <= k for r in encontrados)) for k in ks},
         "recall": {k: sum(r <= k for r in encontrados) / len(gold) for k in ks},
     }
+
+
+def agregar(filas: list[dict], ks: tuple[int, ...]) -> dict:
+    """Medias de MRR, Hit@k y Recall@k de un grupo de preguntas.
+
+    Cada fila tiene "rr", "hit" y "recall" (con las claves de k en texto: "1", "8"...),
+    como las que devuelve evaluar_ranking() una vez guardadas."""
+    return {
+        "n": len(filas),
+        "MRR": media([f["rr"] for f in filas]),
+        **{f"Hit@{k}": media([f["hit"][str(k)] for f in filas]) for k in ks},
+        **{f"Recall@{k}": media([f["recall"][str(k)] for f in filas]) for k in ks},
+    }
+
+
+# Palabras que no cuentan como "fuga" de la respuesta en una reformulación.
+STOPWORDS_FUGA = {
+    "what", "which", "who", "whom", "does", "that", "this", "with", "from", "have", "were",
+    "they", "their", "there", "about", "when", "where", "into", "than", "then", "also",
+}
+
+
+def posible_fuga(pregunta: str, reformulada: str, referencia: str | None) -> bool:
+    """Heurística: ¿la reformulación tiene palabras de la respuesta de referencia que la
+    pregunta original no tenía? Indica que el LLM pudo "contestar" dentro de la consulta con
+    lo que sabe de la saga: entonces la mejora de la búsqueda no viene solo de reescribir.
+    Solo mira palabras de 4+ letras. Es una pista, no una prueba."""
+    if not referencia or not reformulada:
+        return False
+    en_pregunta = set(normalizar_tokens(pregunta))
+    palabras_respuesta = {
+        t for t in normalizar_tokens(referencia)
+        if len(t) >= 4 and t not in STOPWORDS_FUGA and t not in en_pregunta
+    }
+    return bool(palabras_respuesta & set(normalizar_tokens(reformulada)))
 
 
 # =============================================================================
