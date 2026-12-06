@@ -234,8 +234,12 @@ Rules:
 the citations in square brackets exactly as they appear.
 2. Answer what the question asks. If it asks only about the book, use only the book answer; \
 if it asks only about the film (or script), use only the script answer.
-3. Only if the question explicitly compares the book and the film (or script), say briefly \
-what both answers have in common and how they differ. Otherwise answer directly.
+3. Only if the question explicitly compares the book and the film (or script), first say \
+what both have in common, starting with "In both", and then how they differ ("In the book \
+..., while in the script ..."), as in Example 3. Two facts that mean the same thing are the \
+same, even if the words differ: a difference is a different action, object, person or \
+outcome. If both say the same, say so and do not invent differences. If the question does \
+not compare them, answer directly.
 4. If one answer is "{FRASE_ABSTENCION}", that source did not find the answer: use the \
 other one (in a comparison, say that only that source answers). Never say that the book or \
 the script does not contain something: you only see the two answers.
@@ -259,11 +263,12 @@ Answer: Anna gives Tom a blue hat [hp1:script:sc999:c99].
 
 Example 3 (invented, only to show the format):
 Question: What does Anna give Tom in the book compared to the film?
-BOOK answer: Anna gives Tom a red scarf with her name on it [hp1:book:ch99:c99].
-SCRIPT answer: Anna gives Tom a red scarf [hp1:script:sc999:c99].
+BOOK answer: Anna gives Tom a red scarf by the lake [hp1:book:ch99:c99].
+SCRIPT answer: Anna gives Tom a blue scarf by the lake [hp1:script:sc999:c99].
 
-Answer: In both, Anna gives Tom a red scarf [hp1:book:ch99:c99] [hp1:script:sc999:c99]; \
-only the book answer says that it has her name on it [hp1:book:ch99:c99].
+Answer: In both, Anna gives Tom a scarf by the lake [hp1:book:ch99:c99] \
+[hp1:script:sc999:c99]. In the book it is red [hp1:book:ch99:c99], while in the script it \
+is blue [hp1:script:sc999:c99].
 
 Example 4 (invented, only to show the format):
 Question: What does Tom drink?
@@ -286,8 +291,9 @@ def construir_prompt_conclusion(pregunta: str, respuesta_libro: str, respuesta_g
             f"Question: {pregunta.strip()}\n"
             f"BOOK answer: {respuesta_libro.strip()}\n"
             f"SCRIPT answer: {respuesta_guion.strip()}\n\n"
-            "Remember: answer only what the question asks, and compare the book and the film "
-            "only if the question asks for a comparison.\n\n"
+            "Remember: answer only what the question asks, compare the book and the film "
+            "only if the question asks for a comparison, and keep the citations in square "
+            "brackets after each fact.\n\n"
             "Answer:"
         ),
     )
