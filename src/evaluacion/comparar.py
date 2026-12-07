@@ -13,8 +13,11 @@ USO (desde la raíz del proyecto)
     python src/evaluacion/comparar.py resultados/a1_hibrido resultados/a1_bm25
 
 SALIDA (en la carpeta de la NUEVA, la segunda)
-    comparacion_con_<base>.csv   la tabla
-    comparacion_con_<base>.md    la tabla en Markdown, con qué se compara y cómo leerla
+    comparacion_con_<base>.csv   la tabla (y en pantalla, el total)
+
+CÓMO LEERLO: la nueva es mejor de verdad si el IC 95 % de la diferencia no incluye el 0 (los
+dos extremos positivos) y la prueba de los signos da p < 0,05. Si no, la diferencia puede ser
+ruido y se queda la opción más sencilla.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
 
-from evaluacion.informes import escribir_csv, leer_csv, resumen_comparacion  # noqa: E402
+from evaluacion.informes import escribir_csv, leer_csv  # noqa: E402
 from evaluacion.metricas import comparar_pareado, formatear  # noqa: E402
 
 # Fijos para que la misma comparación dé siempre las mismas cifras.
@@ -105,23 +108,19 @@ def main() -> None:
         )
     if not nueva:
         sys.exit("No hay preguntas con evidencia que comparar.")
-    testset_distinto = meta_base["testset_sha256"] != meta_nueva["testset_sha256"]
-    if testset_distinto:
+    if meta_base["testset_sha256"] != meta_nueva["testset_sha256"]:
         print("⚠️  Las dos ejecuciones no usaron el mismo test set (sha256 distinto).")
 
     filas = comparar(meta_base, base, meta_nueva, nueva)
     nombre = f"comparacion_con_{carpeta_base.resolve().name}"
     escribir_csv(carpeta_nueva / f"{nombre}.csv", filas, COLUMNAS)
-    (carpeta_nueva / f"{nombre}.md").write_text(
-        resumen_comparacion(meta_base, meta_nueva, filas, testset_distinto), encoding="utf-8"
-    )
 
     for f in filas[:3]:  # el total
         ic = "-" if f["ic95_inf"] is None else f"[{f['ic95_inf']:+.3f}, {f['ic95_sup']:+.3f}]"
         print(f"{f['metrica']:9} base {formatear(f['base'])}  nueva {formatear(f['nueva'])}  "
               f"diferencia {f['diferencia']:+.3f}  IC 95 % {ic}  "
               f"mejoran/empeoran {f['mejoran']}/{f['empeoran']}  p {formatear(f['p_signos'])}")
-    print(f"Comparación en {carpeta_nueva / nombre}.md")
+    print(f"Comparación en {carpeta_nueva / nombre}.csv")
 
 
 if __name__ == "__main__":

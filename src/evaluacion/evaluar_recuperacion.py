@@ -30,14 +30,13 @@ USO (desde la raíz del proyecto)
     python src/evaluacion/evaluar_recuperacion.py --modo hibrido --salida resultados/a1_hibrido
     python src/evaluacion/evaluar_recuperacion.py --modo hibrido --filtros --salida resultados/a3_filtros
 
-SALIDA (en --salida)
-    resumen.md          las tablas, para leer y pegar en el Diario
+SALIDA (en --salida, tres archivos)
     resultados.csv      las cifras agregadas: total, por fuente, por tipo y por variante, para cada k
-    por_pregunta.csv    una fila por pregunta: consulta, filtros, puestos de la evidencia y
-                        RR, Hit@k y Recall@k con el k principal (lo que usa comparar.py)
-    predictions.jsonl   lo mismo y además el ranking completo de cada fuente
-    meta.json           qué se ejecutó: test set (y su sha256), split, k, configuración...
-    config/recuperacion_usada.json   la configuración de búsqueda que se usó de verdad
+    por_pregunta.csv    una fila por pregunta: consulta, filtros, puesto de cada pasaje de la
+                        evidencia, y RR, Hit@k y Recall@k con el k principal (lo que usa comparar.py)
+    meta.json           qué se ejecutó: comando, test set (y su sha256), split, k, resumen de la
+                        configuración y la configuración de búsqueda completa que se usó de verdad
+Para ver qué chunks salieron en una pregunta concreta: preguntar.py "<pregunta>" --contextos.
 """
 
 from __future__ import annotations
@@ -55,7 +54,7 @@ sys.path.append(str(SRC))
 
 from busqueda.buscar import CANDIDATOS_POR_RANKING, MODOS, BuscadorHibrido  # noqa: E402
 from comun.archivos import cargar_toml  # noqa: E402
-from evaluacion.informes import escribir_csv, resumen_evaluacion  # noqa: E402
+from evaluacion.informes import escribir_csv  # noqa: E402
 from evaluacion.metricas import (  # noqa: E402
     TESTSET_POR_DEFECTO,
     agregar,
@@ -73,7 +72,7 @@ from evaluacion.metricas import (  # noqa: E402
 CONFIG_POR_DEFECTO = "src/config/recuperacion.toml"
 # Valores de k que se miden (más el de --k). Llegan hasta 20 para tener la curva de
 # Recall@k, que sirve para elegir por_source.
-KS = (1, 3, 5, 8, 12, 20)
+KS = (1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20)
 FUENTES = ("book", "script")
 
 
@@ -85,8 +84,8 @@ def config_del_experimento(args: argparse.Namespace) -> dict:
     """El toml con lo que dicen las opciones encima.
 
     Los interruptores (modo y el "activa" de filtros, rerank y reformulación) se ponen
-    siempre desde las opciones: así config/recuperacion_usada.json dice exactamente lo que
-    se ejecutó, aunque el toml diga otra cosa."""
+    siempre desde las opciones: así la configuración guardada en meta.json dice exactamente
+    lo que se ejecutó, aunque el toml diga otra cosa."""
     config = cargar_toml(args.config)
     config["busqueda"]["modo"] = args.modo
     config["filtros"]["activa"] = args.filtros
@@ -311,7 +310,7 @@ def main() -> None:
     if not preguntas:
         sys.exit(f"No hay preguntas con split = {args.split!r} en {args.testset}")
     salida = Path(args.salida)
-    (salida / "config").mkdir(parents=True, exist_ok=True)
+    salida.mkdir(parents=True, exist_ok=True)
 
     buscador = BuscadorHibrido(config)
     unidades_por_chunk = unidades_de_chunks(config)
@@ -319,13 +318,10 @@ def main() -> None:
     print(f"{len(preguntas)} preguntas (split {args.split}); configuración: {configuracion}")
 
     filas = []
-    with open(salida / "predictions.jsonl", "w", encoding="utf-8") as archivo:
-        for i, registro in enumerate(preguntas, start=1):
-            fila = evaluar_pregunta(buscador, registro, unidades_por_chunk, args, top, ks)
-            filas.append(fila)
-            archivo.write(json.dumps(fila, ensure_ascii=False) + "\n")
-            if i % 10 == 0 or i == len(preguntas):
-                print(f"  {i}/{len(preguntas)}")
+    for i, registro in enumerate(preguntas, start=1):
+        filas.append(evaluar_pregunta(buscador, registro, unidades_por_chunk, args, top, ks))
+        if i % 10 == 0 or i == len(preguntas):
+            print(f"  {i}/{len(preguntas)}")
 
     con_gold = sum(1 for f in filas if f["n_gold"] > 0)
     meta = {
@@ -343,19 +339,18 @@ def main() -> None:
         "configuracion": configuracion,
         "preguntas_con_filtro": sum(1 for f in filas if f["filtros"]),
         "reformulacion": resumen_reformulacion(filas) if args.reformular else None,
+        "config_recuperacion": config,
     }
     resultados = tabla_resultados(filas, ks)
 
     escribir_csv(salida / "resultados.csv", resultados, list(resultados[0]))
     escribir_csv(salida / "por_pregunta.csv", tabla_por_pregunta(filas, args.k), columnas_por_pregunta(args.k, args.reformular))
     (salida / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    (salida / "config" / "recuperacion_usada.json").write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
-    (salida / "resumen.md").write_text(resumen_evaluacion(meta, resultados, meta["reformulacion"]), encoding="utf-8")
 
     total = resultados[0]
     print(f"\nMRR {formatear(total['MRR'])}   Hit@{args.k} {formatear(total[f'Hit@{args.k}'])}   "
           f"Recall@{args.k} {formatear(total[f'Recall@{args.k}'])}")
-    print(f"Resultados en {salida}/ (resumen.md para leerlos)")
+    print(f"Resultados en {salida}/")
 
 
 if __name__ == "__main__":

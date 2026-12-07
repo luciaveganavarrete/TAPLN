@@ -2,15 +2,15 @@
 
 No busca ni calcula métricas nuevas: solo lee lo que escribieron evaluar_recuperacion.py
 (resultados.csv y meta.json) y comparar.py (comparacion_con_*.csv), y lo junta. Cada orden
-escribe en --salida una tabla (.csv y .md) y, si tiene, una figura (.png). Las ejecuciones
-se llaman como su carpeta (a1_hibrido, a3_filtros...).
+escribe en --salida una tabla en Markdown (.md, para pegar en la memoria) y, si tiene, una
+figura (.png). Las ejecuciones se llaman como su carpeta (a1_hibrido, a3_filtros...).
 
     tabla        una fila por ejecución: MRR, Hit@k y Recall@k (total y por fuente), y los
-                 datos de la reformulación si alguna la usa          -> tabla.csv/.md
+                 datos de la reformulación si alguna la usa          -> tabla.md
     curva        Recall@k para k = 1..20 de varias ejecuciones       -> curva_<fuente>.png
-    diferencias  cada comparación con su diferencia e IC 95 %        -> diferencias.csv/.md/.png
-    tipos        Recall@k por tipo de pregunta de varias ejecuciones -> tipos.csv/.md/.png
-                 (con --por variante: las factuales según cómo nombran la obra -> variantes.csv/.md/.png)
+    diferencias  cada comparación con su diferencia e IC 95 %        -> diferencias.md/.png
+    tipos        Recall@k por tipo de pregunta de varias ejecuciones -> tipos.md/.png
+                 (con --por variante: las factuales según cómo nombran la obra -> variantes.md/.png)
 
 USO (desde la raíz del proyecto)
     python src/evaluacion/figuras.py tabla resultados/a1_bm25 resultados/a1_denso resultados/a1_hibrido --salida figuras/a1
@@ -39,7 +39,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
 
-from evaluacion.informes import escribir_csv, leer_csv, piezas_anadidas, tabla_md  # noqa: E402
+from evaluacion.informes import leer_csv, piezas_anadidas, tabla_md  # noqa: E402
 
 METRICAS = ("MRR", "Hit@k", "Recall@k")  # las de comparar.py
 
@@ -74,9 +74,8 @@ def cargar_ejecucion(carpeta: Path) -> tuple[dict, dict[str, dict]]:
 
 
 def escribir_tabla(salida: Path, nombre: str, filas: list[dict], columnas: list[str], con_signo: tuple[str, ...] = ()) -> None:
-    """La misma tabla en .csv y en .md (sin las columnas que están vacías en todas las filas)."""
+    """La tabla en Markdown (sin las columnas que están vacías en todas las filas)."""
     columnas = [c for c in columnas if any(f.get(c) is not None for f in filas)]
-    escribir_csv(salida / f"{nombre}.csv", filas, columnas)
     (salida / f"{nombre}.md").write_text("\n".join(tabla_md(filas, columnas, con_signo=con_signo)) + "\n", encoding="utf-8")
 
 
@@ -121,18 +120,25 @@ def tabla(carpetas: list[Path], salida: Path) -> None:
 def curva(carpetas: list[Path], salida: Path, fuente: str) -> None:
     """Recall@k frente a k, una línea por ejecución."""
     grupo = "total" if fuente == "total" else f"fuente:{fuente}"
-    figura, eje = plt.subplots(figsize=(6, 4))
+    figura, eje = plt.subplots(figsize=(7, 4))
+    todos_ks, principales = set(), set()
     for carpeta in carpetas:
         meta, res = cargar_ejecucion(carpeta)
         ks = meta["ks"]
+        todos_ks.update(ks)
+        principales.add(meta["k_principal"])
         eje.plot(ks, [res[grupo][f"Recall@{k}"] for k in ks], marker="o", label=carpeta.name)
-    eje.set_xticks(ks)
+    # Línea discontinua en el k principal (los chunks de cada fuente que recibe el LLM).
+    for i, k in enumerate(sorted(principales)):
+        eje.axvline(k, color="grey", linestyle="--", linewidth=1,
+                    label="k principal (lo que recibe el LLM)" if i == 0 else None)
+    eje.set_xticks(sorted(todos_ks))
     eje.set_xlabel("k (chunks por fuente)")
     eje.set_ylabel("Recall@k")
     eje.set_ylim(0, 1.02)
     eje.set_title(f"Recall@k ({'total' if fuente == 'total' else fuente})")
     eje.grid(alpha=0.3)
-    eje.legend()
+    eje.legend(loc="lower right")  # abajo a la derecha las curvas suelen estar altas: no tapa nada
     guardar_figura(figura, salida / f"curva_{fuente}.png")
 
 
