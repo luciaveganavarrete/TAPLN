@@ -1,4 +1,4 @@
-"""Tests de los filtros que se leen en la pregunta (src/generacion/filtros.py).
+"""Tests de los filtros que se leen en la pregunta (src/busqueda/filtros.py).
 
 Desde la raíz del proyecto:
     python3 -m unittest discover -s tests -v
@@ -11,7 +11,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "src"))
 
-from generacion.filtros import extraer_prefijos, extraer_titulos, quitar_filtros  # noqa: E402
+from busqueda.filtros import extraer_prefijos, extraer_titulos, quitar_filtros  # noqa: E402
 
 NOMBRES = {
     "hp1": ["philosopher's stone", "first film"],
@@ -93,7 +93,8 @@ class TestQuitarFiltros(unittest.TestCase):
 
     def test_quita_los_alias_de_titulo_pero_no_el_nombre(self):
         alias = ["second book", "hp2"]
-        self.assertEqual(quitar_filtros("Who is Dobby in the Second Book?", alias), "Who is Dobby in the ?")
+        # Un alias de varias palabras se quita junto con su preposición ("in the").
+        self.assertEqual(quitar_filtros("Who is Dobby in the Second Book?", alias), "Who is Dobby ?")
         pregunta = "What is the Chamber of Secrets?"
         self.assertEqual(quitar_filtros(pregunta, alias), pregunta)
 

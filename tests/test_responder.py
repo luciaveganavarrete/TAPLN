@@ -15,15 +15,19 @@ from unittest.mock import patch
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "src"))
 
-from generacion.llm import RespuestaLLM  # noqa: E402
+from comun.archivos import cargar_toml  # noqa: E402
+from comun.llm import RespuestaLLM  # noqa: E402
 from generacion.prompt import FRASE_ABSTENCION  # noqa: E402
 from generacion.responder import Respondedor  # noqa: E402
 
-CONFIG_EMBEDDINGS = {
-    "titulos": ["hp1"],
-    "sources": ["book", "script"],
-    "salidas": {"embeddings": "no/importa"},
-}
+# recuperacion.toml real (sus [filtros.titulos]: "second book" es alias de hp2 y "chamber of
+# secrets" su nombre), con lo que fijan los tests: solo hp1 indexado, filtros activados y
+# sin rerank ni reformulación (así no hace falta ni el modelo ni Ollama).
+CONFIG_RECUPERACION = cargar_toml(RAIZ / "src" / "config" / "recuperacion.toml")
+CONFIG_RECUPERACION["titulos"] = ["hp1"]
+CONFIG_RECUPERACION["filtros"]["activa"] = True
+CONFIG_RECUPERACION["rerank"]["activa"] = False
+CONFIG_RECUPERACION["reformulacion"]["activa"] = False
 
 
 def chunk(chunk_id: str, source: str, texto: str) -> dict:
@@ -37,15 +41,19 @@ def chunk(chunk_id: str, source: str, texto: str) -> dict:
     }
 
 
-class BuscadorFalso:
-    """Devuelve siempre los mismos bloques y recuerda con qué argumentos se le llamó."""
+class BuscarFalso:
+    """Sustituye a BuscadorHibrido.buscar(): no carga índices, devuelve siempre los mismos
+    dos pasajes (quitando los que no casan con los prefijos, como el de verdad) y recuerda
+    con qué consulta y argumentos se le llamó. buscar_pregunta() (filtros, quitar alias...)
+    sí es el de verdad."""
 
     def __init__(self):
         self.llamadas = []
 
-    def buscar(self, pregunta, **argumentos):
-        self.llamadas.append((pregunta, argumentos))
-        return {
+    def __call__(self, consulta, **argumentos):
+        self.llamadas.append((consulta, argumentos))
+        prefijos = argumentos.get("prefijos", ())
+        pasajes = {
             "book": [
                 chunk("hp1:book:ch04:c003", "book", "Inside was a large, sticky chocolate cake.")
             ],
@@ -56,8 +64,19 @@ class BuscadorFalso:
                     "HAGRID: Happy Birthday, Harry. Harry looks at the owl.",
                 )
             ],
-            "global": [],
         }
+        bloques = {
+            fuente: [c for c in lista if not prefijos or c["chunk_id"].startswith(prefijos)]
+            for fuente, lista in pasajes.items()
+        }
+        return {**bloques, "global": []}
+
+
+def crear_respondedor(config: dict) -> tuple[Respondedor, BuscarFalso]:
+    respondedor = Respondedor(config, CONFIG_RECUPERACION)
+    buscar = BuscarFalso()
+    respondedor.buscador.buscar = buscar
+    return respondedor, buscar
 
 
 def respuesta(texto: str) -> RespuestaLLM:
@@ -68,8 +87,7 @@ class TestResponder(unittest.TestCase):
     """Estrategia "una_llamada" (la original, la que se usa si no se dice otra cosa)."""
 
     def setUp(self):
-        self.respondedor = Respondedor({"contexto": {"por_source": 2}}, CONFIG_EMBEDDINGS)
-        self.respondedor.buscador = BuscadorFalso()
+        self.respondedor, self.buscar = crear_respondedor({"contexto": {"por_source": 2}})
 
     def _responder(self, texto_llm: str) -> dict:
         with patch("generacion.responder.generar", return_value=respuesta(texto_llm)):
@@ -77,7 +95,7 @@ class TestResponder(unittest.TestCase):
 
     def test_pide_al_buscador_las_dos_fuentes_con_por_source(self):
         self._responder("A cake [hp1:book:ch04:c003].")
-        _, argumentos = self.respondedor.buscador.llamadas[0]
+        _, argumentos = self.buscar.llamadas[0]
         self.assertEqual(argumentos["top"], 2)
         self.assertEqual(argumentos["source"], "ambos")
 
@@ -119,21 +137,17 @@ class TestResponder(unittest.TestCase):
         self.assertEqual(resultado["num_ctx"], 8192)
 
     def test_filtro_de_titulo(self):
-        self.respondedor.nombres_titulos = {"hp2": ["second book"]}
-        self.respondedor.alias_titulos = ["second book"]
         with patch("generacion.responder.generar", return_value=respuesta(FRASE_ABSTENCION)):
             resultado = self.respondedor.responder("What happens in the second book?")
-        consulta, argumentos = self.respondedor.buscador.llamadas[-1]
+        consulta, argumentos = self.buscar.llamadas[-1]
         self.assertEqual(argumentos["prefijos"], ("hp2:",))
-        self.assertEqual(consulta, "What happens in the ?")  # el alias se quita de la búsqueda
+        self.assertEqual(consulta, "What happens ?")  # el alias (con su preposición) se quita
         self.assertEqual(resultado["filters"], ["hp2:"])
 
     def test_el_nombre_del_titulo_se_queda_en_la_consulta(self):
-        self.respondedor = Respondedor({"contexto": {"por_source": 2}, "titulos": {"hp2": {"nombres": ["chamber of secrets"], "alias": ["hp2"]}}}, CONFIG_EMBEDDINGS)
-        self.respondedor.buscador = BuscadorFalso()
         with patch("generacion.responder.generar", return_value=respuesta(FRASE_ABSTENCION)):
-            resultado = self.respondedor.responder("What is the Chamber of Secrets?")
-        consulta, argumentos = self.respondedor.buscador.llamadas[-1]
+            self.respondedor.responder("What is the Chamber of Secrets?")
+        consulta, argumentos = self.buscar.llamadas[-1]
         self.assertEqual(argumentos["prefijos"], ("hp2:",))
         self.assertEqual(consulta, "What is the Chamber of Secrets?")
 
@@ -142,7 +156,7 @@ class TestResponder(unittest.TestCase):
 
     def test_sin_filtro_busca_con_la_pregunta_tal_cual(self):
         resultado = self._responder("A cake [hp1:book:ch04:c003].")
-        consulta, argumentos = self.respondedor.buscador.llamadas[0]
+        consulta, argumentos = self.buscar.llamadas[0]
         self.assertEqual(consulta, "What does Hagrid give Harry?")
         self.assertEqual(argumentos["prefijos"], ())
         self.assertEqual(resultado["filters"], [])
@@ -151,7 +165,7 @@ class TestResponder(unittest.TestCase):
         pregunta = "In chapter 1, where do the Dursleys live?"
         with patch("generacion.responder.generar", return_value=respuesta(FRASE_ABSTENCION)) as generar:
             resultado = self.respondedor.responder(pregunta)
-        consulta, argumentos = self.respondedor.buscador.llamadas[0]
+        consulta, argumentos = self.buscar.llamadas[0]
         self.assertEqual(argumentos["prefijos"], ("hp1:book:ch01",))
         self.assertEqual(consulta, "In , where do the Dursleys live?")  # se busca sin el filtro
         self.assertEqual(resultado["filters"], ["hp1:book:ch01"])
@@ -176,8 +190,7 @@ class TestResponderPorFuente(unittest.TestCase):
 
     def setUp(self):
         config = {"contexto": {"por_source": 2}, "estrategia": {"modo": "por_fuente"}}
-        self.respondedor = Respondedor(config, CONFIG_EMBEDDINGS)
-        self.respondedor.buscador = BuscadorFalso()
+        self.respondedor, self.buscar = crear_respondedor(config)
 
     def _responder(
         self, *textos_llm: str, pregunta: str = "What does Hagrid give Harry?"
@@ -209,13 +222,12 @@ class TestResponderPorFuente(unittest.TestCase):
         self.assertIn(f"SCRIPT answer: {GUION}", conclusion)
 
     def test_con_solo_titulo_se_llama_a_las_dos_fuentes(self):
-        self.respondedor.nombres_titulos = {"hp2": ["second book"]}
         resultado, mensajes = self._responder(LIBRO, GUION, CONCLUSION, pregunta="What happens in the second book?")
         self.assertEqual(resultado["filters"], ["hp2:"])  # "hp2:" no es de libro ni de guion: las dos
 
     def test_se_busca_una_sola_vez(self):
         self._responder(LIBRO, GUION, CONCLUSION)
-        self.assertEqual(len(self.respondedor.buscador.llamadas), 1)
+        self.assertEqual(len(self.buscar.llamadas), 1)
 
     def test_si_solo_responde_una_la_llamada_3_lo_compara(self):
         resultado, (_, _, conclusion) = self._responder(LIBRO, FRASE_ABSTENCION, CONCLUSION_SOLO_LIBRO)

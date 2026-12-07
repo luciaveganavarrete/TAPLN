@@ -96,12 +96,11 @@ class TestRespuesta(unittest.TestCase):
         self.assertEqual(metricas_generacion(resultado, registro, UNIDADES)["cita_evidencia"], 1)
 
 
-class TestSinCambiosEnComparar(unittest.TestCase):
-    def test_comparar_reformulacion_usa_las_funciones_del_modulo_comun(self):
-        from evaluacion import comparar_reformulacion, metricas
+class TestScriptsUsanElModuloComun(unittest.TestCase):
+    def test_evaluar_recuperacion_usa_las_funciones_del_modulo_comun(self):
+        from evaluacion import evaluar_recuperacion, metricas
 
-        self.assertIs(comparar_reformulacion.evaluar_ranking, metricas.evaluar_ranking)
-        self.assertIs(comparar_reformulacion.metricas_generacion, metricas.metricas_generacion)
+        self.assertIs(evaluar_recuperacion.evaluar_ranking, metricas.evaluar_ranking)
 
 
 if __name__ == "__main__":

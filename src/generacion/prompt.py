@@ -35,8 +35,9 @@ QUÉ HAY EN ESTE ARCHIVO, EN ORDEN
     4. Revisión de la respuesta: extraer_citas, validar_citas y es_abstencion
 """
 
-import re
 from dataclasses import dataclass
+
+from comun.chunks import PATRON_CHUNK_ID
 
 
 # =============================================================================
@@ -51,11 +52,6 @@ RECORDATORIO = (
     "an answer (but not items that are only mentioned), and cite the id of the passage in "
     "square brackets after each claim."
 )
-
-# Un chunk_id tiene la forma hp1:book:ch04:c003 o hp1:script:sc057:c001. La expresión
-# busca ids sin exigir corchetes, porque a veces el modelo escribe [id1, id2] en un
-# solo par de corchetes.
-PATRON_CHUNK_ID = re.compile(r"[A-Za-z0-9_]+:(?:book|script):[A-Za-z0-9_]+:[A-Za-z0-9_]+")
 
 
 @dataclass(frozen=True)

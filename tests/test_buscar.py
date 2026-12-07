@@ -1,4 +1,4 @@
-"""Tests del filtro por prefijos de src/embeddings/buscar.py, con índices diminutos.
+"""Tests del filtro por prefijos de los índices (src/busqueda/indices.py), con índices diminutos.
 
 Desde la raíz del proyecto:
     python3 -m unittest discover -s tests -v
@@ -15,9 +15,8 @@ import numpy as np
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "src"))
-sys.path.insert(0, str(RAIZ / "src" / "embeddings"))  # buscar.py importa embeber_bm25 así
 
-from buscar import IndiceBM25, IndiceDenso  # noqa: E402
+from busqueda.indices import IndiceBM25, IndiceDenso  # noqa: E402
 
 CAPITULO_1 = "hp1:book:ch01:c001"
 CAPITULO_5 = "hp1:book:ch05:c029"
@@ -45,7 +44,7 @@ DENSO = IndiceDenso(
 class TestFiltroPorPrefijos(unittest.TestCase):
     def setUp(self):
         vector = np.array([1.0, 0.0], dtype=np.float32)
-        parche = patch("buscar._vector_consulta_cacheado", return_value=vector)
+        parche = patch("busqueda.indices._vector_consulta_cacheado", return_value=vector)
         parche.start()
         self.addCleanup(parche.stop)
 

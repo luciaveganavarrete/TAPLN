@@ -54,9 +54,10 @@ sys.path.append(str(SRC))
 sys.path.append(str(SRC / "embeddings"))
 
 from comun.archivos import cargar_toml, leer_jsonl  # noqa: E402
+from comun.chunks import PATRON_CHUNK_ID  # noqa: E402
+from comun.llm import ErrorLLM, generar  # noqa: E402
 from evaluacion.metricas import f1_y_recall_tokens, formatear, leer_testset, media  # noqa: E402
-from generacion.llm import ErrorLLM, generar  # noqa: E402
-from generacion.prompt import PATRON_CHUNK_ID, formatear_bloque  # noqa: E402
+from generacion.prompt import formatear_bloque  # noqa: E402
 
 TESTSET_POR_DEFECTO = "evaluacion/testset/testset.jsonl"
 CONFIG_GENERACION = "src/config/generacion.toml"
