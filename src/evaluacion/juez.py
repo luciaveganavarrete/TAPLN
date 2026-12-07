@@ -51,15 +51,13 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
-sys.path.append(str(SRC / "embeddings"))
 
 from comun.archivos import cargar_toml, leer_jsonl  # noqa: E402
 from comun.chunks import PATRON_CHUNK_ID  # noqa: E402
 from comun.llm import ErrorLLM, generar  # noqa: E402
-from evaluacion.metricas import f1_y_recall_tokens, formatear, leer_testset, media  # noqa: E402
+from evaluacion.metricas import TESTSET_POR_DEFECTO, f1_y_recall_tokens, formatear, leer_testset, media  # noqa: E402
 from generacion.prompt import formatear_bloque  # noqa: E402
 
-TESTSET_POR_DEFECTO = "evaluacion/testset/testset.jsonl"
 CONFIG_GENERACION = "src/config/generacion.toml"
 CONFIG_JUEZ = "src/config/juez.toml"
 
@@ -520,9 +518,11 @@ def comando_responder(args: argparse.Namespace) -> None:
 
     config = cargar_toml(args.config)
     respondedor = Respondedor(config)
+    buscador = respondedor.buscador
     sistema = {
-        "modo": respondedor.modo, "por_source": respondedor.por_source, "rerank": respondedor.rerank,
-        "reformulacion_activa": respondedor.reformulacion.activa, "modelo": config["ollama"]["modelo"],
+        "estrategia": respondedor.modo, "por_source": respondedor.por_source,
+        "busqueda": buscador.modo, "filtros": buscador.filtros_activos, "rerank": buscador.rerank_activo,
+        "reformulacion_activa": buscador.parametros_reformulacion.activa, "modelo": config["ollama"]["modelo"],
     }
     destino.parent.mkdir(parents=True, exist_ok=True)
     with destino.open("a", encoding="utf-8") as archivo:

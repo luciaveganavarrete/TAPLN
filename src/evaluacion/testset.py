@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import re
 import sys
 from collections import Counter, defaultdict
@@ -38,9 +37,8 @@ SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
 
 from comun.archivos import leer_jsonl  # noqa: E402
-from evaluacion.metricas import fuente_de_unidad  # noqa: E402
+from evaluacion.metricas import TESTSET_POR_DEFECTO, fuente_de_unidad  # noqa: E402
 
-TESTSET_POR_DEFECTO = "evaluacion/testset/testset.jsonl"
 CARPETA_PROCESADO = Path("datos/procesado")
 CARPETA_CHUNKS = Path("datos/chunks")
 

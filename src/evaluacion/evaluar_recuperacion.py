@@ -23,7 +23,8 @@ MÉTRICAS (solo preguntas con evidencia; cada unidad se busca en el ranking de S
     Recall@k  fracción de las unidades de evidencia que aparecen entre los k primeros
     MRR       1 / puesto de la primera unidad encontrada (0 si no aparece ninguna)
     k principal (--k, 8 por defecto) = chunks de cada fuente que recibe el LLM ([contexto]
-    por_source de generacion.toml). Las cifras se dan en total, por fuente y por tipo.
+    por_source de generacion.toml). Las cifras se dan en total, por fuente, por tipo de
+    pregunta y, en las factuales, según cómo nombran la obra (q_variant: title, ordinal, none).
 
 USO (desde la raíz del proyecto)
     python src/evaluacion/evaluar_recuperacion.py --modo hibrido --salida resultados/a1_hibrido
@@ -31,7 +32,7 @@ USO (desde la raíz del proyecto)
 
 SALIDA (en --salida)
     resumen.md          las tablas, para leer y pegar en el Diario
-    resultados.csv      las cifras agregadas: total, por fuente y por tipo, para cada k
+    resultados.csv      las cifras agregadas: total, por fuente, por tipo y por variante, para cada k
     por_pregunta.csv    una fila por pregunta: consulta, filtros, puestos de la evidencia y
                         RR, Hit@k y Recall@k con el k principal (lo que usa comparar.py)
     predictions.jsonl   lo mismo y además el ranking completo de cada fuente
@@ -66,6 +67,7 @@ from evaluacion.metricas import (  # noqa: E402
     posible_fuga,
     unidades_de_chunks,
     unidades_gold,
+    variante_de,
 )
 
 CONFIG_POR_DEFECTO = "src/config/recuperacion.toml"
@@ -163,6 +165,7 @@ def evaluar_pregunta(
     fila = {
         "qid": registro["qid"],
         "type": registro.get("type"),
+        "variante": variante_de(registro),
         "title": registro.get("title"),
         "question": registro["question"],
         "consulta": busqueda.consulta,
@@ -203,7 +206,8 @@ def evaluar_pregunta(
 # =============================================================================
 
 def tabla_resultados(filas: list[dict], ks: tuple[int, ...]) -> list[dict]:
-    """resultados.csv: una fila por grupo (total, cada fuente y cada tipo de pregunta)."""
+    """resultados.csv: una fila por grupo (total, cada fuente, cada tipo de pregunta y, en
+    las factuales, cada forma de nombrar la obra)."""
     con_gold = [f for f in filas if f["n_gold"] > 0]
     grupos = [("total", con_gold)]
     for fuente in FUENTES:
@@ -212,6 +216,8 @@ def tabla_resultados(filas: list[dict], ks: tuple[int, ...]) -> list[dict]:
             grupos.append((f"fuente:{fuente}", de_fuente))
     for tipo in sorted({str(f["type"]) for f in con_gold}):
         grupos.append((f"tipo:{tipo}", [f for f in con_gold if str(f["type"]) == tipo]))
+    for variante in sorted({f["variante"] for f in con_gold if f["variante"]}):
+        grupos.append((f"variante:{variante}", [f for f in con_gold if f["variante"] == variante]))
     return [{"grupo": nombre, **agregar(grupo, ks)} for nombre, grupo in grupos]
 
 
@@ -222,6 +228,7 @@ def tabla_por_pregunta(filas: list[dict], k: int) -> list[dict]:
         fila = {
             "qid": f["qid"],
             "type": f["type"],
+            "variante": f["variante"],
             "title": f["title"],
             "question": f["question"],
             "consulta": f["consulta"],
@@ -241,7 +248,7 @@ def tabla_por_pregunta(filas: list[dict], k: int) -> list[dict]:
 
 
 def columnas_por_pregunta(k: int, reformular: bool) -> list[str]:
-    columnas = ["qid", "type", "title", "question", "consulta", "filtros", "n_gold",
+    columnas = ["qid", "type", "variante", "title", "question", "consulta", "filtros", "n_gold",
                 "puestos_evidencia", "RR", f"Hit@{k}", f"Recall@{k}"]
     return columnas + (["reformulada", "posible_fuga"] if reformular else [])
 

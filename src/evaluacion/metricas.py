@@ -34,6 +34,17 @@ def unidades_gold(registro: dict) -> list[str]:
     return unidades
 
 
+def variante_de(registro: dict) -> str | None:
+    """Cómo nombra la obra una pregunta factual, según su campo q_variant del test set:
+    "title" (el título completo), "ordinal" ("the first book") o "none" (no la nombra).
+
+    Solo en las factuales, que es donde el test set reparte a propósito las tres formas
+    (las de capítulo o escena siempre nombran la obra). En el resto, None."""
+    if str(registro.get("type", "")).startswith("factual"):
+        return registro.get("q_variant") or None
+    return None
+
+
 def fuente_de_unidad(unit_id: str) -> str:
     """'hp1:book:ch06:p002' -> 'book'; 'hp1:script:sc057' -> 'script'."""
     partes = unit_id.split(":")

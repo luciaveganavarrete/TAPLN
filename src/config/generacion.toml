@@ -10,7 +10,8 @@ max_tokens = 1024
 
 # Tamaño de contexto (prompt + respuesta) que se le pide a Ollama. Si no se fija, Ollama
 # usa el suyo por defecto (4096 en esta máquina) y recorta el prompt en silencio cuando no
-# cabe. Con 3 + 3 chunks el prompt ronda los 2.500-3.500 tokens: 8192 deja holgura.
+# cabe. Con 8 + 8 chunks el prompt ronda los 5.000-5.500 tokens (68 % en una prueba): 8192
+# cabe, pero sin mucha holgura.
 # Subirlo gasta más memoria.
 num_ctx = 8192
 
@@ -47,8 +48,9 @@ modo = "una_llamada"
 
 [contexto]
 # Chunks que se mandan al LLM de CADA fuente (libro y guion), tomados de su propio
-# ranking híbrido. Con 3 son 6 fragmentos de ~300 tokens, unos 2.000 tokens por pregunta.
-# Subirlo da más información al modelo, pero también más ruido y más tokens (E8 del plan).
+# ranking híbrido. Con 8 son 16 fragmentos de ~300 tokens, unos 5.000 tokens por pregunta.
+# Subirlo da más información al modelo, pero también más ruido y más tokens. Se elige antes
+# de la fase B con la curva de Recall@k de la fase A (ver doc/experimentos.md).
 por_source = 8
 
 # Configuración de la recuperación (índices, k del RRF...).

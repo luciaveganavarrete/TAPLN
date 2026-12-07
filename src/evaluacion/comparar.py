@@ -6,7 +6,8 @@ métrica (MRR, Hit@k, Recall@k, cada ejecución con su propio k principal) da:
     IC 95 %      intervalo de confianza de esa media (bootstrap, 10 000 remuestreos)
     mejoran / empeoran / empatan   número de preguntas
     p (signos)   prueba de los signos exacta (solo cuentan las preguntas que cambian)
-en total y por tipo de pregunta. Solo cuentan las preguntas con evidencia.
+en total, por tipo de pregunta y, en las factuales, según cómo nombran la obra (variante).
+Solo cuentan las preguntas con evidencia.
 
 USO (desde la raíz del proyecto)
     python src/evaluacion/comparar.py resultados/a1_hibrido resultados/a1_bm25
@@ -52,7 +53,7 @@ def valores(filas: dict[str, dict], qids: list[str], columna: str) -> list[float
 
 
 def comparar(meta_base: dict, base: dict[str, dict], meta_nueva: dict, nueva: dict[str, dict]) -> list[dict]:
-    """Las filas de la comparación: total y por tipo, para MRR, Hit@k y Recall@k."""
+    """Las filas de la comparación: total, por tipo y por variante, para MRR, Hit@k y Recall@k."""
     kb, kn = meta_base["k_principal"], meta_nueva["k_principal"]
     metricas = {  # nombre: (columna en la base, columna en la nueva)
         "MRR": ("RR", "RR"),
@@ -63,6 +64,9 @@ def comparar(meta_base: dict, base: dict[str, dict], meta_nueva: dict, nueva: di
     grupos = [("total", qids)]
     for tipo in sorted({nueva[q]["type"] for q in qids}):
         grupos.append((f"tipo:{tipo}", [q for q in qids if nueva[q]["type"] == tipo]))
+    # Ejecuciones anteriores a la columna "variante" no la tienen: entonces no hay estos grupos.
+    for variante in sorted({nueva[q].get("variante") for q in qids if nueva[q].get("variante")}):
+        grupos.append((f"variante:{variante}", [q for q in qids if nueva[q].get("variante") == variante]))
 
     filas = []
     for grupo, qs in grupos:
