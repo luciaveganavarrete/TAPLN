@@ -10,7 +10,6 @@ figura (.png). Las ejecuciones se llaman como su carpeta (a1_hibrido, a3_filtros
     curva        Recall@k para k = 1..20 de varias ejecuciones       -> curva_<fuente>.png
     diferencias  cada comparación con su diferencia e IC 95 %        -> diferencias.md/.png
     tipos        Recall@k por tipo de pregunta de varias ejecuciones -> tipos.md/.png
-                 (con --por variante: las factuales según cómo nombran la obra -> variantes.md/.png)
 
 USO (desde la raíz del proyecto)
     python src/evaluacion/figuras.py tabla resultados/a1_bm25 resultados/a1_denso resultados/a1_hibrido --salida figuras/a1
@@ -18,7 +17,6 @@ USO (desde la raíz del proyecto)
     python src/evaluacion/figuras.py diferencias resultados/a3_filtros/comparacion_con_a2_300.csv \\
         resultados/a4_peso1/comparacion_con_a3_filtros.csv --salida figuras/decisiones
     python src/evaluacion/figuras.py tipos resultados/a1_hibrido resultados/a5_expandida --salida figuras/final
-    python src/evaluacion/figuras.py tipos resultados/a2_300 resultados/a3_filtros --por variante --salida figuras/a3
 
 Ojo con las curvas de ejecuciones con distinto tamaño de chunk: el mismo k no es la misma
 cantidad de texto, así que ahí se comparan en la tabla, cada una con su k.
@@ -153,7 +151,8 @@ def diferencias(comparaciones: list[Path], salida: Path) -> None:
         for fila in leer_csv(ruta):
             if fila["grupo"] == "total":
                 filas.append({"comparacion": nombre, **{c: numero(v) for c, v in fila.items() if c != "grupo"}})
-    escribir_tabla(salida, "diferencias", filas, list(filas[0]), con_signo=("diferencia", "ic95_inf", "ic95_sup"))
+    columnas = list(dict.fromkeys(c for f in filas for c in f))  # todas, aunque alguna comparación sea antigua
+    escribir_tabla(salida, "diferencias", filas, columnas, con_signo=("diferencia", "ic95_inf", "ic95_sup"))
     print(f"  {salida / 'diferencias.md'}")
 
     # Un panel por métrica: punto = diferencia media, barra = IC 95 %, línea en el 0.
@@ -174,23 +173,19 @@ def diferencias(comparaciones: list[Path], salida: Path) -> None:
     guardar_figura(figura, salida / "diferencias.png")
 
 
-def tipos(carpetas: list[Path], salida: Path, por: str = "tipo") -> None:
-    """Recall@k por tipo de pregunta (o, con por="variante", de las factuales según cómo
-    nombran la obra): tabla y barras agrupadas, una barra por ejecución."""
-    nombre_archivo = "tipos" if por == "tipo" else "variantes"
+def tipos(carpetas: list[Path], salida: Path) -> None:
+    """Recall@k por tipo de pregunta: tabla y barras agrupadas, una barra por ejecución."""
     datos = {}
     for carpeta in carpetas:
         meta, res = cargar_ejecucion(carpeta)
         k = meta["k_principal"]
         datos[carpeta.name] = {
-            g.removeprefix(f"{por}:"): fila[f"Recall@{k}"] for g, fila in res.items() if g.startswith(f"{por}:")
+            g.removeprefix("tipo:"): fila[f"Recall@{k}"] for g, fila in res.items() if g.startswith("tipo:")
         }
     lista_tipos = sorted({t for por_tipo in datos.values() for t in por_tipo})
-    if not lista_tipos:
-        sys.exit(f"Estas ejecuciones no tienen grupos '{por}:' en resultados.csv")
-    filas = [{por: t, **{nombre: datos[nombre].get(t) for nombre in datos}} for t in lista_tipos]
-    escribir_tabla(salida, nombre_archivo, filas, [por, *datos])
-    print(f"  {salida / (nombre_archivo + '.md')}")
+    filas = [{"tipo": t, **{nombre: datos[nombre].get(t) for nombre in datos}} for t in lista_tipos]
+    escribir_tabla(salida, "tipos", filas, ["tipo", *datos])
+    print(f"  {salida / 'tipos.md'}")
 
     figura, eje = plt.subplots(figsize=(1.6 * len(lista_tipos) + 2, 4))
     ancho = 0.8 / len(datos)
@@ -202,7 +197,7 @@ def tipos(carpetas: list[Path], salida: Path, por: str = "tipo") -> None:
     eje.set_ylim(0, 1.15)  # hueco arriba para la leyenda
     eje.grid(axis="y", alpha=0.3)
     eje.legend(loc="upper center", ncol=len(datos))
-    guardar_figura(figura, salida / f"{nombre_archivo}.png")
+    guardar_figura(figura, salida / "tipos.png")
 
 
 # =============================================================================
@@ -216,7 +211,6 @@ def main() -> None:
                         help="Carpetas de ejecuciones (o archivos comparacion_con_*.csv para 'diferencias')")
     parser.add_argument("--salida", required=True, type=Path, help="Carpeta donde se escriben, p. ej. figuras/a1")
     parser.add_argument("--fuente", default="total", choices=["total", "book", "script"], help="Solo para 'curva'")
-    parser.add_argument("--por", default="tipo", choices=["tipo", "variante"], help="Solo para 'tipos'")
     args = parser.parse_args()
 
     args.salida.mkdir(parents=True, exist_ok=True)
@@ -227,7 +221,7 @@ def main() -> None:
     elif args.orden == "diferencias":
         diferencias(args.rutas, args.salida)
     else:
-        tipos(args.rutas, args.salida, args.por)
+        tipos(args.rutas, args.salida)
 
 
 if __name__ == "__main__":

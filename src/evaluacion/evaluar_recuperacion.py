@@ -23,15 +23,21 @@ MÉTRICAS (solo preguntas con evidencia; cada unidad se busca en el ranking de S
     Recall@k  fracción de las unidades de evidencia que aparecen entre los k primeros
     MRR       1 / puesto de la primera unidad encontrada (0 si no aparece ninguna)
     k principal (--k, 8 por defecto) = chunks de cada fuente que recibe el LLM ([contexto]
-    por_source de generacion.toml). Las cifras se dan en total, por fuente, por tipo de
-    pregunta y, en las factuales, según cómo nombran la obra (q_variant: title, ordinal, none).
+    por_source de generacion.toml). Las cifras se dan en total, por fuente y por tipo de
+    pregunta.
 
 USO (desde la raíz del proyecto)
     python src/evaluacion/evaluar_recuperacion.py --modo hibrido --salida resultados/a1_hibrido
     python src/evaluacion/evaluar_recuperacion.py --modo hibrido --filtros --salida resultados/a3_filtros
 
 SALIDA (en --salida, tres archivos)
-    resultados.csv      las cifras agregadas: total, por fuente, por tipo y por variante, para cada k
+    resultados.csv      las cifras agregadas, una fila por grupo y una columna por métrica y k:
+                          total          todas las preguntas con evidencia (con esta se decide)
+                          fuente:book    solo la evidencia del libro, en el ranking del libro
+                          fuente:script  solo la evidencia del guion, en el ranking del guion
+                          tipo:<tipo>    las preguntas de cada tipo
+                        Los grupos se solapan (una comparativa cuenta en las dos fuentes), así
+                        que las filas no suman.
     por_pregunta.csv    una fila por pregunta: consulta, filtros, puesto de cada pasaje de la
                         evidencia, y RR, Hit@k y Recall@k con el k principal (lo que usa comparar.py)
     meta.json           qué se ejecutó: comando, test set (y su sha256), split, k, resumen de la
@@ -205,8 +211,7 @@ def evaluar_pregunta(
 # =============================================================================
 
 def tabla_resultados(filas: list[dict], ks: tuple[int, ...]) -> list[dict]:
-    """resultados.csv: una fila por grupo (total, cada fuente, cada tipo de pregunta y, en
-    las factuales, cada forma de nombrar la obra)."""
+    """resultados.csv: una fila por grupo (total, cada fuente y cada tipo de pregunta)."""
     con_gold = [f for f in filas if f["n_gold"] > 0]
     grupos = [("total", con_gold)]
     for fuente in FUENTES:
@@ -215,8 +220,6 @@ def tabla_resultados(filas: list[dict], ks: tuple[int, ...]) -> list[dict]:
             grupos.append((f"fuente:{fuente}", de_fuente))
     for tipo in sorted({str(f["type"]) for f in con_gold}):
         grupos.append((f"tipo:{tipo}", [f for f in con_gold if str(f["type"]) == tipo]))
-    for variante in sorted({f["variante"] for f in con_gold if f["variante"]}):
-        grupos.append((f"variante:{variante}", [f for f in con_gold if f["variante"] == variante]))
     return [{"grupo": nombre, **agregar(grupo, ks)} for nombre, grupo in grupos]
 
 

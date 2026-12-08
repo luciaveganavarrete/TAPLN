@@ -6,18 +6,24 @@ métrica (MRR, Hit@k, Recall@k, cada ejecución con su propio k principal) da:
     IC 95 %      intervalo de confianza de esa media (bootstrap, 10 000 remuestreos)
     mejoran / empeoran / empatan   número de preguntas
     p (signos)   prueba de los signos exacta (solo cuentan las preguntas que cambian)
-en total, por tipo de pregunta y, en las factuales, según cómo nombran la obra (variante).
-Solo cuentan las preguntas con evidencia.
+    veredicto    la regla de decisión aplicada (ver abajo)
+en total y por tipo de pregunta. Solo cuentan las preguntas con evidencia.
 
 USO (desde la raíz del proyecto)
     python src/evaluacion/comparar.py resultados/a1_hibrido resultados/a1_bm25
 
 SALIDA (en la carpeta de la NUEVA, la segunda)
-    comparacion_con_<base>.csv   la tabla (y en pantalla, el total)
+    comparacion_con_<base>.csv   la tabla (y en pantalla, las tres filas del total)
 
-CÓMO LEERLO: la nueva es mejor de verdad si el IC 95 % de la diferencia no incluye el 0 (los
-dos extremos positivos) y la prueba de los signos da p < 0,05. Si no, la diferencia puede ser
-ruido y se queda la opción más sencilla.
+REGLA DE DECISIÓN (columna veredicto)
+    mejora             el IC 95 % no incluye el 0 (los dos extremos > 0) y p < 0,05
+    empeora            el IC 95 % no incluye el 0 (los dos extremos < 0) y p < 0,05
+    no significativa   lo demás: la diferencia puede ser ruido y se queda la opción actual
+                       o la más sencilla
+    no comparable      solo en el MRR, si las dos ejecuciones usan chunks de distinto tamaño:
+                       el puesto depende de cuántos chunks hay (ahí se decide con Recall@k y Hit@k)
+Se decide con las filas del total. Las de cada tipo tienen pocas preguntas y sirven para
+explicar el resultado, no para decidir.
 """
 
 from __future__ import annotations
@@ -36,8 +42,9 @@ from evaluacion.metricas import comparar_pareado, formatear  # noqa: E402
 # Fijos para que la misma comparación dé siempre las mismas cifras.
 REMUESTREOS = 10_000
 SEMILLA = 0
+ALFA = 0.05
 COLUMNAS = ["grupo", "metrica", "n", "base", "nueva", "diferencia", "ic95_inf", "ic95_sup",
-            "mejoran", "empeoran", "empatan", "p_signos"]
+            "mejoran", "empeoran", "empatan", "p_signos", "veredicto"]
 
 
 def cargar_ejecucion(carpeta: Path) -> tuple[dict, dict[str, dict]]:
@@ -55,8 +62,19 @@ def valores(filas: dict[str, dict], qids: list[str], columna: str) -> list[float
     return [float(filas[q][columna]) for q in qids]
 
 
+def veredicto(ic95: list[float] | None, p: float | None) -> str:
+    """La regla de decisión: solo cuenta si el IC 95 % no incluye el 0 y p < ALFA."""
+    if ic95 is None or p is None or p >= ALFA:
+        return "no significativa"
+    if ic95[0] > 0:
+        return "mejora"
+    if ic95[1] < 0:
+        return "empeora"
+    return "no significativa"
+
+
 def comparar(meta_base: dict, base: dict[str, dict], meta_nueva: dict, nueva: dict[str, dict]) -> list[dict]:
-    """Las filas de la comparación: total, por tipo y por variante, para MRR, Hit@k y Recall@k."""
+    """Las filas de la comparación: total y por tipo, para MRR, Hit@k y Recall@k."""
     kb, kn = meta_base["k_principal"], meta_nueva["k_principal"]
     metricas = {  # nombre: (columna en la base, columna en la nueva)
         "MRR": ("RR", "RR"),
@@ -67,9 +85,8 @@ def comparar(meta_base: dict, base: dict[str, dict], meta_nueva: dict, nueva: di
     grupos = [("total", qids)]
     for tipo in sorted({nueva[q]["type"] for q in qids}):
         grupos.append((f"tipo:{tipo}", [q for q in qids if nueva[q]["type"] == tipo]))
-    # Ejecuciones anteriores a la columna "variante" no la tienen: entonces no hay estos grupos.
-    for variante in sorted({nueva[q].get("variante") for q in qids if nueva[q].get("variante")}):
-        grupos.append((f"variante:{variante}", [q for q in qids if nueva[q].get("variante") == variante]))
+    # Con chunks de distinto tamaño, el puesto (y por tanto el MRR) no se puede comparar.
+    mismos_chunks = meta_base["configuracion"]["chunks"] == meta_nueva["configuracion"]["chunks"]
 
     filas = []
     for grupo, qs in grupos:
@@ -88,6 +105,10 @@ def comparar(meta_base: dict, base: dict[str, dict], meta_nueva: dict, nueva: di
                 "empeoran": d["empeoran"],
                 "empatan": d["empatan"],
                 "p_signos": d["p_signos"],
+                "veredicto": (
+                    "no comparable" if nombre == "MRR" and not mismos_chunks
+                    else veredicto(d["ic95"], d["p_signos"])
+                ),
             })
     return filas
 
@@ -119,7 +140,8 @@ def main() -> None:
         ic = "-" if f["ic95_inf"] is None else f"[{f['ic95_inf']:+.3f}, {f['ic95_sup']:+.3f}]"
         print(f"{f['metrica']:9} base {formatear(f['base'])}  nueva {formatear(f['nueva'])}  "
               f"diferencia {f['diferencia']:+.3f}  IC 95 % {ic}  "
-              f"mejoran/empeoran {f['mejoran']}/{f['empeoran']}  p {formatear(f['p_signos'])}")
+              f"mejoran/empeoran {f['mejoran']}/{f['empeoran']}  p {formatear(f['p_signos'])}  "
+              f"-> {f['veredicto'].upper()}")
     print(f"Comparación en {carpeta_nueva / nombre}.csv")
 
 
