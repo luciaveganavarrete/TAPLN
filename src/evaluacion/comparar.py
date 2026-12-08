@@ -5,7 +5,8 @@ métrica (MRR, Hit@k, Recall@k, cada ejecución con su propio k principal) da:
     diferencia   media de (nueva − base) por pregunta
     IC 95 %      intervalo de confianza de esa media (bootstrap, 10 000 remuestreos)
     mejoran / empeoran / empatan   número de preguntas
-    p (signos)   prueba de los signos exacta (solo cuentan las preguntas que cambian)
+    p (signos)   prueba de los signos exacta (solo cuentan las preguntas que cambian).
+                 Solo es un dato descriptivo: NO cuenta para el veredicto (ver abajo)
     veredicto    la regla de decisión aplicada (ver abajo)
 en total y por tipo de pregunta. Solo cuentan las preguntas con evidencia.
 
@@ -16,10 +17,10 @@ SALIDA (en la carpeta de la NUEVA, la segunda)
     comparacion_con_<base>.csv   la tabla (y en pantalla, las tres filas del total)
 
 REGLA DE DECISIÓN (columna veredicto)
-    mejora             el IC 95 % no incluye el 0 (los dos extremos > 0) y p < 0,05
-    empeora            el IC 95 % no incluye el 0 (los dos extremos < 0) y p < 0,05
-    no significativa   lo demás: la diferencia puede ser ruido y se queda la opción actual
-                       o la más sencilla
+    mejora             el IC 95 % del bootstrap no incluye el 0 (los dos extremos > 0)
+    empeora            el IC 95 % del bootstrap no incluye el 0 (los dos extremos < 0)
+    no significativa   el IC 95 % incluye el 0: la diferencia puede ser ruido y se queda la
+                       opción actual o la más sencilla
     no comparable      solo en el MRR, si las dos ejecuciones usan chunks de distinto tamaño:
                        el puesto depende de cuántos chunks hay (ahí se decide con Recall@k y Hit@k)
 Se decide con las filas del total. Las de cada tipo tienen pocas preguntas y sirven para
@@ -42,7 +43,6 @@ from evaluacion.metricas import comparar_pareado, formatear  # noqa: E402
 # Fijos para que la misma comparación dé siempre las mismas cifras.
 REMUESTREOS = 10_000
 SEMILLA = 0
-ALFA = 0.05
 COLUMNAS = ["grupo", "metrica", "n", "base", "nueva", "diferencia", "ic95_inf", "ic95_sup",
             "mejoran", "empeoran", "empatan", "p_signos", "veredicto"]
 
@@ -62,13 +62,14 @@ def valores(filas: dict[str, dict], qids: list[str], columna: str) -> list[float
     return [float(filas[q][columna]) for q in qids]
 
 
-def veredicto(ic95: list[float] | None, p: float | None) -> str:
-    """La regla de decisión: solo cuenta si el IC 95 % no incluye el 0 y p < ALFA."""
-    if ic95 is None or p is None or p >= ALFA:
+def veredicto(ic95: list[float] | None) -> str:
+    """La regla de decisión: solo cuenta si el IC 95 % del bootstrap no incluye el 0."""
+    if ic95 is None:
         return "no significativa"
-    if ic95[0] > 0:
+    # El margen evita que un extremo que es 0 (p. ej. 4e-18 por redondeo) cuente como > 0.
+    if ic95[0] > 1e-12:
         return "mejora"
-    if ic95[1] < 0:
+    if ic95[1] < -1e-12:
         return "empeora"
     return "no significativa"
 
@@ -107,7 +108,7 @@ def comparar(meta_base: dict, base: dict[str, dict], meta_nueva: dict, nueva: di
                 "p_signos": d["p_signos"],
                 "veredicto": (
                     "no comparable" if nombre == "MRR" and not mismos_chunks
-                    else veredicto(d["ic95"], d["p_signos"])
+                    else veredicto(d["ic95"])
                 ),
             })
     return filas
@@ -140,8 +141,7 @@ def main() -> None:
         ic = "-" if f["ic95_inf"] is None else f"[{f['ic95_inf']:+.3f}, {f['ic95_sup']:+.3f}]"
         print(f"{f['metrica']:9} base {formatear(f['base'])}  nueva {formatear(f['nueva'])}  "
               f"diferencia {f['diferencia']:+.3f}  IC 95 % {ic}  "
-              f"mejoran/empeoran {f['mejoran']}/{f['empeoran']}  p {formatear(f['p_signos'])}  "
-              f"-> {f['veredicto'].upper()}")
+              f"mejoran/empeoran {f['mejoran']}/{f['empeoran']}  -> {f['veredicto'].upper()}")
     print(f"Comparación en {carpeta_nueva / nombre}.csv")
 
 

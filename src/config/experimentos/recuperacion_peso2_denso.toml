@@ -1,0 +1,147 @@
+# Configuración del indexado (src/embeddings/) y de la búsqueda (src/busqueda/).
+# Tres bloques: lo que usan los dos, lo del indexado y lo de la búsqueda.
+
+# =============================================================================
+# COMÚN (indexado y búsqueda)
+# =============================================================================
+
+# Títulos cuyos chunks se indexan. Deben existir ya en datos/chunks/
+# (salida de trocear.py).
+titulos = ["hp1", "hp2", "hp3"]
+
+# Fuentes que se indexan por separado: cada una tiene su vocabulario, su idf,
+# su avgdl y su matriz densa. Se fusionan en la búsqueda con RRF.
+sources = ["book", "script"]
+
+[salidas]
+# Entrada: chunks (contrato I2), salida de trocear.py
+chunks = "datos/chunks"
+# Salida: vocabularios, vectores BM25 y matrices densas, por source
+embeddings = "datos/embeddings"
+
+# =============================================================================
+# INDEXADO (embeber_bm25.py y embeber_denso.py)
+# Cambiar algo de aquí obliga a volver a ejecutar los dos scripts.
+# =============================================================================
+
+[bm25]
+# Parámetros clásicos de BM25
+# k1: saturación del tf (cuánto importa repetir un término dentro de un chunk)
+# b:  normalización por longitud (0 = sin normalizar, 1 = normalización total)
+k1 = 1.5
+b  = 0.75
+# Términos que aparecen en menos chunks que esto se ignoran al construir el vocabulario (ruido de OCR, erratas que aparecen una sola vez...)
+# En este caso como es 1 no se ignora nada pero xq hay nombres rarisimos en harry potter, se puede ajustar luego si queremos
+# OJO: de momento embeber_bm25.py NO lee este valor (no está implementado), por eso está comentado.
+# Con min_df = 2 un nombre que aparezca en un solo chunk dejaría de ser buscable.
+# min_df = 1
+
+[denso]
+# Modelo para los embeddings densos, admite hasta 512 tokens y nuestros chunks nunca llegan asiq no los corta (bien! :))
+modelo = "BAAI/bge-base-en-v1.5"
+# Tamaño de batch al codificar los chunks (sube si tienes GPU)
+batch_size = 32
+# Prefijo que se añade SOLO a las consultas (los chunks se indexan sin prefijo). <- IMPORTANTE CAMBIAR SI SE CAMBIA EL MODELO
+# bge-*-en-v1.5 recomienda este prefijo. Para bge-m3, ponlo a "".
+# Se guarda dentro del índice al indexar, y la búsqueda lo lee de ahí: por eso va en este bloque.
+prefijo_consulta = "Represent this sentence for searching relevant passages: "
+
+# =============================================================================
+# BÚSQUEDA (busqueda/buscar.py)
+# Cambiar algo de aquí NO obliga a reindexar: se puede experimentar directamente.
+# Lo que hace el SISTEMA al buscar (preguntar.py) sale de aquí: el modo de [busqueda] y
+# el "activa" de [filtros], [rerank] y [reformulacion]. La evaluación no los lee: cada
+# experimento los fija con sus opciones (evaluar_recuperacion.py). Al terminar los
+# experimentos, aquí se escribe lo que haya ganado.
+# =============================================================================
+
+[busqueda]
+# Qué rankings se usan: "bm25", "denso" o "hibrido" (los dos, fusionados con RRF).
+modo = "hibrido"
+
+[rrf]
+# Reciprocal Rank Fusion: cada ranking aporta  peso / (k + posición)  a cada chunk.
+# k suaviza la ventaja del primer puesto sobre el segundo (60 es el valor estándar).
+k = 60
+
+# Peso de cada ranking dentro de su fuente: en cada fuente se fusionan BM25 y denso.
+# Todos a 1.0 = los dos valen lo mismo. 0 = ese ranking no cuenta; 2.0 = vale el doble.
+# Cada fuente tiene que tener exactamente bm25 y denso: si falta uno o hay un nombre mal
+# escrito (p. ej. "densso"), buscar.py se para con un aviso.
+[rrf.pesos.book]
+bm25  = 1.0
+denso = 2.0
+
+[rrf.pesos.script]
+bm25  = 1.0
+denso = 2.0
+
+[rerank]
+# Cross-encoder que inclina el top-N ya fusionado con RRF. No es un LLM: es un BERT
+# pequeño y viable en CPU. Desde la terminal, buscar.py lo usa con --rerank.
+# Reordenar con el cross-encoder antes de elegir. Desactivado: con la pregunta de prueba
+# no ayudó (ver mejora 11 de doc/a-futuro.md). Se decide en los experimentos.
+activa = false
+modelo = "cross-encoder/ms-marco-MiniLM-L6-v2"
+# Chunks de cada fuente (book y script) que se puntúan antes de cortar a --top.
+candidatos = 10
+batch_size = 16
+max_length = 512
+# Peso del reranker como fracción de un ranking BM25/denso. 0 = RRF puro;
+# 1 = una opinión más con el mismo peso que un ranking. 0.05 solo inclina.
+peso = 0.05
+
+[reformulacion]
+# Paso OPCIONAL de la búsqueda: un LLM reescribe la pregunta ANTES de buscar, para que BM25
+# y los embeddings densos encuentren mejor los pasajes (busqueda/reformular.py). Solo cambia
+# el texto con el que se busca: el LLM que responde recibe siempre la pregunta original.
+# Explicación completa: doc/reformulacion.md
+#
+# false = BASELINE: el sistema funciona exactamente como sin esta capa.
+# true = preguntar.py (y el sistema) reformulan antes de buscar. Para medirla no hace falta
+# tocar esto: evaluar_recuperacion.py la activa por su cuenta con --reformular.
+activa = false
+
+# "conservadora": solo reescribe (erratas, jerga, pregunta autocontenida), sin añadir datos.
+# "expandida": además añade hasta 6 palabras clave (sinónimos, nombres implícitos...).
+variante = "conservadora"
+
+# "reemplazar": el buscador recibe solo la reformulación.
+# "concatenar": recibe "pregunta original + reformulación" (no pierde ninguna palabra original).
+combinar = "reemplazar"
+
+# Modelo de Ollama que reformula, tal como sale en `ollama list`. Conviene que sea el MISMO
+# que [ollama] modelo de generacion.toml: si son distintos, Ollama tiene que cargar los dos
+# en memoria. Si cambias uno, cambia el otro.
+modelo = "qwen2.5:14b"
+
+# Tope de tokens de la reformulación y de palabras aceptadas. Si el LLM se pasa del tope de
+# palabras (suele significar que está contestando en vez de reformular), se usa la pregunta
+# original y se anota como fallback.
+max_tokens = 96
+max_palabras = 60
+
+[filtros]
+# Filtros de título, capítulo y escena que se leen en la pregunta (busqueda/filtros.py):
+# si la pregunta nombra alguno, la búsqueda se limita a ese título, capítulo o escena.
+activa = true
+
+# Formas de nombrar cada título en una pregunta (en minúsculas, apóstrofo recto). Si la
+# pregunta nombra alguna, la búsqueda se limita a ese título.
+# "second book" y "second film" filtran igual: el título entero, libro y guion.
+#   nombres: el título oficial. Se queda en la consulta: también es algo de la historia
+#            ("What is the Chamber of Secrets?")
+#   alias:   formas que solo sirven para filtrar. Se quitan de la consulta de búsqueda.
+#            Si tienen varias palabras ("first book"), solo cuentan detrás de una
+#            preposición ("in the first book"): "the first book Lockhart signs" no filtra
+[filtros.titulos.hp1]
+nombres = ["philosopher's stone", "sorcerer's stone"]
+alias = ["hp1", "first book", "first film", "first movie"]
+
+[filtros.titulos.hp2]
+nombres = ["chamber of secrets"]
+alias = ["hp2", "second book", "second film", "second movie"]
+
+[filtros.titulos.hp3]
+nombres = ["prisoner of azkaban"]
+alias = ["hp3", "third book", "third film", "third movie"]

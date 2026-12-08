@@ -86,19 +86,23 @@ PROMPT_EXPANDIDA = (
     + """
 
 Rules:
-1. Output ONLY one line: the rewritten question, followed by up to 6 short search keywords \
-separated by commas. No explanations, no quotes, no labels.
-2. Keep the meaning exactly. Do NOT answer the question: never state the answer, even if \
-you know it.
+1. Output ONLY one line: the rewritten question, followed by up to 6 search keywords
+   separated by commas. No explanations, no quotes, no labels. Write only in English.
+2. Keep the meaning exactly. Do NOT answer the question, not even partly.
 3. Make the question clear, self-contained and in English: fix typos, slang and grammar.
 4. Keep every name, number and quoted word from the original question.
-5. Keywords may be synonyms of the important words, people, places or objects that the \
-question clearly points to, and words likely to appear in the passage that answers it. \
-Only add a name if you are sure about it; when in doubt, add fewer keywords.
+5. Keywords may ONLY be:
+   a) other forms or synonyms of words that are already in the question (met -> meet, greeted);
+   b) other names for a person, creature, place or object that the question mentions
+      (a nickname, a title, a description used instead of the name). Only if you are sure.
+6. Never add a keyword about what happened, why, how, where or when, or about anything
+   the question does not mention: such words could give away the answer.
+7. If the question asks who or what something is, do not add other names for it.
+8. If no keyword fits these rules, output only the rewritten question.
 
 Example (invented, only to show the format):
-Question: who did anna meet at the station
-Rewritten: Who did Anna meet at the station? meet, met, greeted, railway platform, train"""
+Question: in chapter 6, what did the old sailor tell anna at the harbour
+Rewritten: In chapter 6, what did the old sailor tell Anna at the harbour? told, said, seaman, port, dock"""
 )
 
 VARIANTES: dict[str, str] = {

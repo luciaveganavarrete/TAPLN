@@ -1,0 +1,44 @@
+# Configuración del chunking. Rutas relativas a la raíz del proyecto.
+#
+# Para probar otra configuración (experimentos E2/E3 del plan) se copia este archivo, se
+# cambian los parámetros Y la carpeta "chunks" de [salidas], para no pisar los chunks anteriores:
+#     python -m chunking.trocear --config src/config/chunking_200.toml
+
+# Títulos a trocear (prefijo de los ids y de los nombres de archivo)
+titulos = ["hp1", "hp2", "hp3"]
+
+[salidas]
+# Entrada: unidades de la ingesta, salida de procesar.py
+procesado = "datos/procesado"
+# Salida: chunks. Va en datos/ porque lleva texto con copyright (fuera de git)
+# VER SI CAMBIAMOS ESTO
+chunks = "datos/chunks_200"
+
+[tokens]
+# Estimación de tokens = palabras x este factor (RAG.pdf: "1 word ~ 1.5 tokens").
+# Es solo una aproximación: cuando se decida el modelo de embeddings (B1), comprobar con su
+# tokenizador real que ningún chunk supera el límite del modelo.
+tokens_por_palabra = 1.5
+
+[libro]
+# Se cierra el chunk al llegar a "objetivo"; "maximo" es el tope duro.
+objetivo = 200
+maximo = 300
+# Solape: párrafos enteros del final del chunk anterior que se repiten al empezar el siguiente.
+# Se añaden hacia atrás hasta llegar a estos tokens; nunca más de 2x. Si el último párrafo es
+# mayor que ese tope, se repiten sus últimas frases (enteras) hasta llegar a estos tokens
+solape = 50
+# La cola de un capítulo que aporte menos de estos tokens nuevos se pega al chunk anterior (si cabe)
+minimo = 100
+
+[guion]
+# Una escena que cabe en "maximo" tokens es un solo chunk. Si no, se parte hasta "objetivo"
+objetivo = 200
+maximo = 300
+# Solape, igual que en el libro pero con acciones e intervenciones enteras (o las últimas
+# frases de una intervención larga, con el nombre del personaje delante). Se aplica en TODOS los cortes
+solape = 50
+minimo = 100
+# Se prefiere cortar justo antes de una acción (cambio de momento), siempre que el chunk
+# conserve al menos esta fracción del objetivo. 1.0 = solo si ya llegó al objetivo; 0 = cortar en cualquier acción
+corte_en_accion = 0.6
