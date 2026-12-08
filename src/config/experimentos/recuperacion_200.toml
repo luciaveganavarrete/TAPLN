@@ -70,11 +70,11 @@ k = 60
 # escrito (p. ej. "densso"), buscar.py se para con un aviso.
 [rrf.pesos.book]
 bm25  = 1.0
-denso = 1.0
+denso = 2.0
 
 [rrf.pesos.script]
 bm25  = 1.0
-denso = 1.0
+denso = 2.0
 
 [rerank]
 # Cross-encoder que inclina el top-N ya fusionado con RRF. No es un LLM: es un BERT

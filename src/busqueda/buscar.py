@@ -71,8 +71,8 @@ from embeddings.embeber_bm25 import tokenizar  # noqa: E402
 
 # Qué rankings se pueden usar ([busqueda] modo del toml y --modo).
 MODOS = ("hibrido", "bm25", "denso")
-# Chunks que aporta cada ranking (BM25 o denso de una fuente) ANTES de fusionar.
-CANDIDATOS_POR_RANKING = 30
+# Chunks que aporta cada ranking (BM25 o denso de una fuente) ANTES de fusionar
+CANDIDATOS_POR_RANKING = 100
 # Caracteres del trozo de cada chunk que se enseña en la línea de comandos.
 MAX_CARACTERES_TROZO = 300
 # Tipos de ranking que se fusionan dentro de cada fuente.

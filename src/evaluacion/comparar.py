@@ -1,30 +1,17 @@
-"""Compara dos ejecuciones ya guardadas de evaluar_recuperacion.py, pregunta a pregunta.
+"""Compara dos ejecuciones guardadas de evaluar_recuperacion.py, pregunta a pregunta.
 
-No vuelve a buscar nada: lee por_pregunta.csv y meta.json de las dos carpetas. Para cada
-métrica (MRR, Hit@k, Recall@k, cada ejecución con su propio k principal) da:
-    diferencia   media de (nueva − base) por pregunta
-    IC 95 %      intervalo de confianza de esa media (bootstrap, 10 000 remuestreos)
-    mejoran / empeoran / empatan   número de preguntas
-    p (signos)   prueba de los signos exacta (solo cuentan las preguntas que cambian).
-                 Solo es un dato descriptivo: NO cuenta para el veredicto (ver abajo)
-    veredicto    la regla de decisión aplicada (ver abajo)
-en total y por tipo de pregunta. Solo cuentan las preguntas con evidencia.
+Lee por_pregunta.csv y meta.json de las dos carpetas (no vuelve a buscar). Para MRR, Hit@k,
+Recall@k y nDCG@k, en total y por tipo de pregunta: la media de cada una, la diferencia
+(nueva − base) y cuántas preguntas mejoran, empeoran o empatan. Y el tiempo por pregunta.
+Solo cuentan las preguntas con evidencia.
+
+En dev no hay p ni IC: se decide con criterio (doc/experimentos.md). Solo si las DOS
+ejecuciones son de test se añaden el IC 95 % (bootstrap pareado) y la p (prueba de
+aleatorización pareada, bilateral) con 10 000 repeticiones, y el veredicto (p < 0,05).
 
 USO (desde la raíz del proyecto)
     python src/evaluacion/comparar.py resultados/a1_hibrido resultados/a1_bm25
-
-SALIDA (en la carpeta de la NUEVA, la segunda)
-    comparacion_con_<base>.csv   la tabla (y en pantalla, las tres filas del total)
-
-REGLA DE DECISIÓN (columna veredicto)
-    mejora             el IC 95 % del bootstrap no incluye el 0 (los dos extremos > 0)
-    empeora            el IC 95 % del bootstrap no incluye el 0 (los dos extremos < 0)
-    no significativa   el IC 95 % incluye el 0: la diferencia puede ser ruido y se queda la
-                       opción actual o la más sencilla
-    no comparable      solo en el MRR, si las dos ejecuciones usan chunks de distinto tamaño:
-                       el puesto depende de cuántos chunks hay (ahí se decide con Recall@k y Hit@k)
-Se decide con las filas del total. Las de cada tipo tienen pocas preguntas y sirven para
-explicar el resultado, no para decidir.
+Escribe comparacion_con_<base>.csv en la carpeta de la nueva.
 """
 
 from __future__ import annotations
@@ -38,80 +25,80 @@ SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
 
 from evaluacion.informes import escribir_csv, leer_csv  # noqa: E402
-from evaluacion.metricas import comparar_pareado, formatear  # noqa: E402
+from evaluacion.metricas import bootstrap_ic, formatear, prueba_aleatorizacion  # noqa: E402
 
-# Fijos para que la misma comparación dé siempre las mismas cifras.
-REMUESTREOS = 10_000
-SEMILLA = 0
-COLUMNAS = ["grupo", "metrica", "n", "base", "nueva", "diferencia", "ic95_inf", "ic95_sup",
-            "mejoran", "empeoran", "empatan", "p_signos", "veredicto"]
+REPETICIONES = 10_000  # del bootstrap y de la prueba de aleatorización (solo en test)
+SEMILLA = 0  # fija: la misma comparación da siempre las mismas cifras
+COLUMNAS = ["grupo", "metrica", "n", "base", "nueva", "diferencia", "mejoran", "empeoran", "empatan"]
+COLUMNAS_TEST = COLUMNAS + ["ic95_inf", "ic95_sup", "p", "veredicto"]
 
 
 def cargar_ejecucion(carpeta: Path) -> tuple[dict, dict[str, dict]]:
     """meta.json y las preguntas con evidencia de por_pregunta.csv ({qid: fila})."""
-    for nombre in ("meta.json", "por_pregunta.csv"):
-        if not (carpeta / nombre).exists():
-            sys.exit(f"{carpeta}: no tiene {nombre} (¿es una carpeta de evaluar_recuperacion.py?)")
     meta = json.loads((carpeta / "meta.json").read_text(encoding="utf-8"))
-    meta["carpeta"] = str(carpeta)
     filas = {f["qid"]: f for f in leer_csv(carpeta / "por_pregunta.csv") if int(f["n_gold"]) > 0}
     return meta, filas
 
 
-def valores(filas: dict[str, dict], qids: list[str], columna: str) -> list[float]:
-    return [float(filas[q][columna]) for q in qids]
-
-
-def veredicto(ic95: list[float] | None) -> str:
-    """La regla de decisión: solo cuenta si el IC 95 % del bootstrap no incluye el 0."""
-    if ic95 is None:
-        return "no significativa"
-    # El margen evita que un extremo que es 0 (p. ej. 4e-18 por redondeo) cuente como > 0.
-    if ic95[0] > 1e-12:
-        return "mejora"
-    if ic95[1] < -1e-12:
-        return "empeora"
-    return "no significativa"
-
-
-def comparar(meta_base: dict, base: dict[str, dict], meta_nueva: dict, nueva: dict[str, dict]) -> list[dict]:
-    """Las filas de la comparación: total y por tipo, para MRR, Hit@k y Recall@k."""
+def comparar(meta_base: dict, base: dict, meta_nueva: dict, nueva: dict, en_test: bool) -> list[dict]:
+    """Una fila por grupo (total y cada tipo) y métrica."""
     kb, kn = meta_base["k_principal"], meta_nueva["k_principal"]
-    metricas = {  # nombre: (columna en la base, columna en la nueva)
-        "MRR": ("RR", "RR"),
-        "Hit@k": (f"Hit@{kb}", f"Hit@{kn}"),
-        "Recall@k": (f"Recall@{kb}", f"Recall@{kn}"),
+    metricas = {"MRR": ("RR", "RR")} | {
+        f"{m}@k": (f"{m}@{kb}", f"{m}@{kn}") for m in ("Hit", "Recall", "nDCG")
     }
     qids = sorted(nueva)
-    grupos = [("total", qids)]
-    for tipo in sorted({nueva[q]["type"] for q in qids}):
-        grupos.append((f"tipo:{tipo}", [q for q in qids if nueva[q]["type"] == tipo]))
-    # Con chunks de distinto tamaño, el puesto (y por tanto el MRR) no se puede comparar.
-    mismos_chunks = meta_base["configuracion"]["chunks"] == meta_nueva["configuracion"]["chunks"]
-
+    grupos = [("total", qids)] + [
+        (f"tipo:{t}", [q for q in qids if nueva[q]["type"] == t]) for t in sorted({nueva[q]["type"] for q in qids})
+    ]
     filas = []
     for grupo, qs in grupos:
         for nombre, (col_base, col_nueva) in metricas.items():
-            d = comparar_pareado(valores(base, qs, col_base), valores(nueva, qs, col_nueva), REMUESTREOS, SEMILLA)
-            filas.append({
-                "grupo": grupo,
-                "metrica": nombre,
-                "n": d["n"],
-                "base": d["media_base"],
-                "nueva": d["media_brazo"],
-                "diferencia": d["diferencia"],
-                "ic95_inf": d["ic95"][0] if d["ic95"] else None,
-                "ic95_sup": d["ic95"][1] if d["ic95"] else None,
-                "mejoran": d["mejoran"],
-                "empeoran": d["empeoran"],
-                "empatan": d["empatan"],
-                "p_signos": d["p_signos"],
-                "veredicto": (
-                    "no comparable" if nombre == "MRR" and not mismos_chunks
-                    else veredicto(d["ic95"])
-                ),
-            })
+            a = [float(base[q][col_base]) for q in qs]
+            b = [float(nueva[q][col_nueva]) for q in qs]
+            difs = [y - x for x, y in zip(a, b)]
+            fila = {
+                "grupo": grupo, "metrica": nombre, "n": len(qs),
+                "base": sum(a) / len(a), "nueva": sum(b) / len(b), "diferencia": sum(difs) / len(difs),
+                "mejoran": sum(d > 1e-12 for d in difs), "empeoran": sum(d < -1e-12 for d in difs),
+            }
+            fila["empatan"] = len(qs) - fila["mejoran"] - fila["empeoran"]
+            if en_test:
+                fila["ic95_inf"], fila["ic95_sup"] = bootstrap_ic(difs, REPETICIONES, SEMILLA)
+                fila["p"] = prueba_aleatorizacion(difs, REPETICIONES, SEMILLA)
+                fila["veredicto"] = (
+                    "no significativa" if fila["p"] >= 0.05 else "mejora" if fila["diferencia"] > 0 else "empeora"
+                )
+            filas.append(fila)
     return filas
+
+
+def imprimir(filas: list[dict], meta_base: dict, meta_nueva: dict, en_test: bool) -> None:
+    """En pantalla: el total, la diferencia por tipo (ahí se ven las regresiones) y el tiempo."""
+    total = [f for f in filas if f["grupo"] == "total"]
+    print(f"Total ({total[0]['n']} preguntas)")
+    print(f"  {'':10}{'base':>7}{'nueva':>7}{'dif.':>8}   mejoran/empeoran/empatan")
+    for f in total:
+        balance = f"{f['mejoran']}/{f['empeoran']}/{f['empatan']}"
+        linea = f"  {f['metrica']:10}{f['base']:>7.3f}{f['nueva']:>7.3f}{f['diferencia']:>+8.3f}   {balance:11}"
+        if en_test:
+            linea += (f"IC 95 % [{f['ic95_inf']:+.3f}, {f['ic95_sup']:+.3f}]  p {formatear(f['p'])}"
+                      f"  -> {f['veredicto'].upper()}")
+        print(linea)
+
+    metricas = [f["metrica"] for f in total]
+    print("\nPor tipo: diferencia (mejoran/empeoran)")
+    print(f"  {'tipo':15}{'n':>4}" + "".join(f"{m:>16}" for m in metricas))
+    for tipo in dict.fromkeys(f["grupo"] for f in filas if f["grupo"] != "total"):
+        de_tipo = {f["metrica"]: f for f in filas if f["grupo"] == tipo}
+        celdas = "".join(
+            f"{de_tipo[m]['diferencia']:+.3f} ({de_tipo[m]['mejoran']}/{de_tipo[m]['empeoran']})".rjust(16) for m in metricas
+        )
+        print(f"  {tipo.removeprefix('tipo:'):15}{de_tipo['MRR']['n']:>4}{celdas}")
+
+    print(f"\nTiempo de búsqueda por pregunta (mediana): base {meta_base['segundos_por_pregunta']} s, "
+          f"nueva {meta_nueva['segundos_por_pregunta']} s")
+    if meta_base["configuracion"]["chunks"] != meta_nueva["configuracion"]["chunks"]:
+        print("⚠️  Chunks de distinto tamaño: el MRR y el nDCG@k no se pueden comparar (solo Recall@k y Hit@k).")
 
 
 def main() -> None:
@@ -124,25 +111,16 @@ def main() -> None:
     meta_base, base = cargar_ejecucion(carpeta_base)
     meta_nueva, nueva = cargar_ejecucion(carpeta_nueva)
     if set(base) != set(nueva):
-        sys.exit(
-            "Las dos ejecuciones no tienen las mismas preguntas con evidencia "
-            f"({len(base)} y {len(nueva)}): ¿otro split u otro test set?"
-        )
-    if not nueva:
-        sys.exit("No hay preguntas con evidencia que comparar.")
+        sys.exit(f"Las dos ejecuciones no tienen las mismas preguntas con evidencia ({len(base)} y {len(nueva)}).")
     if meta_base["testset_sha256"] != meta_nueva["testset_sha256"]:
         print("⚠️  Las dos ejecuciones no usaron el mismo test set (sha256 distinto).")
 
-    filas = comparar(meta_base, base, meta_nueva, nueva)
-    nombre = f"comparacion_con_{carpeta_base.resolve().name}"
-    escribir_csv(carpeta_nueva / f"{nombre}.csv", filas, COLUMNAS)
-
-    for f in filas[:3]:  # el total
-        ic = "-" if f["ic95_inf"] is None else f"[{f['ic95_inf']:+.3f}, {f['ic95_sup']:+.3f}]"
-        print(f"{f['metrica']:9} base {formatear(f['base'])}  nueva {formatear(f['nueva'])}  "
-              f"diferencia {f['diferencia']:+.3f}  IC 95 % {ic}  "
-              f"mejoran/empeoran {f['mejoran']}/{f['empeoran']}  -> {f['veredicto'].upper()}")
-    print(f"Comparación en {carpeta_nueva / nombre}.csv")
+    en_test = meta_base["split"] == meta_nueva["split"] == "test"
+    filas = comparar(meta_base, base, meta_nueva, nueva, en_test)
+    nombre = f"comparacion_con_{carpeta_base.resolve().name}.csv"
+    escribir_csv(carpeta_nueva / nombre, filas, COLUMNAS_TEST if en_test else COLUMNAS)
+    imprimir(filas, meta_base, meta_nueva, en_test)
+    print(f"Comparación en {carpeta_nueva / nombre}")
 
 
 if __name__ == "__main__":

@@ -1,48 +1,25 @@
 """Mide la BÚSQUEDA sobre el test set: ¿salen los pasajes correctos, y en qué puesto?
 
-No genera respuestas y no usa el LLM (salvo para reformular la pregunta, con --reformular).
-Cada pregunta pasa por BuscadorHibrido.buscar_pregunta(), la misma búsqueda que usa el
-sistema al responder.
+No genera respuestas ni usa el LLM (salvo para reformular, con --reformular). Cada pregunta
+pasa por BuscadorHibrido.buscar_pregunta(), la misma búsqueda que usa el sistema.
 
-UNA EJECUCIÓN = UNA CONFIGURACIÓN, Y LAS PIEZAS SE AÑADEN
-    Por defecto no se añade nada: solo la búsqueda del --modo elegido (el baseline). Cada
-    pieza se añade con su opción (--filtros, --rerank, --reformular), sin mirar lo que diga
-    el toml, para que cada ejecución sea exactamente lo que pone su comando. Este script no
-    compara: para saber si una configuración es mejor que otra, se comparan dos ejecuciones
-    ya guardadas con comparar.py.
-
-EXPERIMENTOS (orden y criterios: claude/notas-experimentos.md del proyecto)
-    A1  --modo bm25 | denso | hibrido
-    A2  lo mejor de A1 con --config <toml de cada tamaño de chunk> --k 12 | 8 | 6
-    A3  lo mejor de A2 + --filtros
-    A4  lo mejor de A3 + --rerank --rerank-candidatos 30 --rerank-peso 1  (y peso 1000)
-    A5  lo mejor de A4 + --reformular [--variante expandida]  (necesita Ollama o su caché)
+Una ejecución = una configuración. Por defecto, solo la búsqueda del --modo elegido; cada
+pieza se añade con su opción (--filtros, --rerank, --reformular), sin mirar el toml. Para
+comparar dos ejecuciones guardadas: comparar.py. Experimentos y métricas: doc/experimentos.md.
 
 MÉTRICAS (solo preguntas con evidencia; cada unidad se busca en el ranking de SU fuente)
-    Hit@k     ¿aparece alguna unidad de evidencia entre los k primeros de su fuente?
-    Recall@k  fracción de las unidades de evidencia que aparecen entre los k primeros
-    MRR       1 / puesto de la primera unidad encontrada (0 si no aparece ninguna)
-    k principal (--k, 8 por defecto) = chunks de cada fuente que recibe el LLM ([contexto]
-    por_source de generacion.toml). Las cifras se dan en total, por fuente y por tipo de
-    pregunta.
+    Hit@k, Recall@k, MRR y nDCG@k, con k = chunks de cada fuente que recibe el LLM (--k).
 
 USO (desde la raíz del proyecto)
     python src/evaluacion/evaluar_recuperacion.py --modo hibrido --salida resultados/a1_hibrido
-    python src/evaluacion/evaluar_recuperacion.py --modo hibrido --filtros --salida resultados/a3_filtros
 
-SALIDA (en --salida, tres archivos)
-    resultados.csv      las cifras agregadas, una fila por grupo y una columna por métrica y k:
-                          total          todas las preguntas con evidencia (con esta se decide)
-                          fuente:book    solo la evidencia del libro, en el ranking del libro
-                          fuente:script  solo la evidencia del guion, en el ranking del guion
-                          tipo:<tipo>    las preguntas de cada tipo
-                        Los grupos se solapan (una comparativa cuenta en las dos fuentes), así
-                        que las filas no suman.
+SALIDA (en --salida)
+    resultados.csv      una fila por grupo (total, fuente:book, fuente:script, tipo:<tipo>) y una
+                        columna por métrica y k. Los grupos se solapan: las filas no suman.
     por_pregunta.csv    una fila por pregunta: consulta, filtros, puesto de cada pasaje de la
-                        evidencia, y RR, Hit@k y Recall@k con el k principal (lo que usa comparar.py)
-    meta.json           qué se ejecutó: comando, test set (y su sha256), split, k, resumen de la
-                        configuración y la configuración de búsqueda completa que se usó de verdad
-Para ver qué chunks salieron en una pregunta concreta: preguntar.py "<pregunta>" --contextos.
+                        evidencia y las métricas con el k principal (lo que usa comparar.py)
+    meta.json           qué se ejecutó (comando, test set y su sha256, configuración) y la
+                        mediana de segundos por pregunta (con la reformulación en caché, sin el LLM)
 """
 
 from __future__ import annotations
@@ -50,7 +27,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import statistics
 import sys
+import time
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -154,6 +133,7 @@ def evaluar_pregunta(
     ks: tuple[int, ...],
 ) -> dict:
     """Busca una pregunta como lo hace el sistema y mide dónde sale su evidencia."""
+    inicio = time.perf_counter()
     busqueda = buscador.buscar_pregunta(
         registro["question"],
         top=top,
@@ -164,6 +144,7 @@ def evaluar_pregunta(
         source="ambos",
         candidatos_por_ranking=args.candidatos_por_ranking,
     )
+    segundos = time.perf_counter() - inicio
     ranking = {f: [r["chunk_id"] for r in busqueda.bloques.get(f, [])] for f in FUENTES}
     reformulacion = asdict(busqueda.reformulacion) if busqueda.reformulacion else None
     gold = unidades_gold(registro)
@@ -182,6 +163,7 @@ def evaluar_pregunta(
         ),
         "n_gold": len(gold),
         "ranking": ranking,
+        "segundos": segundos,
     }
     if not gold:
         return fila
@@ -191,6 +173,7 @@ def evaluar_pregunta(
     fila["rr"] = medida["rr"]
     fila["hit"] = {str(k): v for k, v in medida["hit"].items()}
     fila["recall"] = {str(k): v for k, v in medida["recall"].items()}
+    fila["ndcg"] = {str(k): v for k, v in medida["ndcg"].items()}
 
     # Las mismas medidas para cada fuente por separado (solo las fuentes con evidencia).
     fila["por_fuente"] = {}
@@ -202,6 +185,7 @@ def evaluar_pregunta(
                 "rr": m["rr"],
                 "hit": {str(k): v for k, v in m["hit"].items()},
                 "recall": {str(k): v for k, v in m["recall"].items()},
+                "ndcg": {str(k): v for k, v in m["ndcg"].items()},
             }
     return fila
 
@@ -242,6 +226,7 @@ def tabla_por_pregunta(filas: list[dict], k: int) -> list[dict]:
             fila["RR"] = f["rr"]
             fila[f"Hit@{k}"] = f["hit"][str(k)]
             fila[f"Recall@{k}"] = f["recall"][str(k)]
+            fila[f"nDCG@{k}"] = f["ndcg"][str(k)]
         if f["reformulacion"] is not None:
             fila["reformulada"] = f["reformulacion"]["reformulada"]
             fila["posible_fuga"] = f["posible_fuga"]
@@ -251,7 +236,7 @@ def tabla_por_pregunta(filas: list[dict], k: int) -> list[dict]:
 
 def columnas_por_pregunta(k: int, reformular: bool) -> list[str]:
     columnas = ["qid", "type", "variante", "title", "question", "consulta", "filtros", "n_gold",
-                "puestos_evidencia", "RR", f"Hit@{k}", f"Recall@{k}"]
+                "puestos_evidencia", "RR", f"Hit@{k}", f"Recall@{k}", f"nDCG@{k}"]
     return columnas + (["reformulada", "posible_fuga"] if reformular else [])
 
 
@@ -341,6 +326,8 @@ def main() -> None:
         "top_pedido": top,
         "configuracion": configuracion,
         "preguntas_con_filtro": sum(1 for f in filas if f["filtros"]),
+        # Mediana (no media): la primera pregunta carga los modelos y tarda mucho más.
+        "segundos_por_pregunta": round(statistics.median(f["segundos"] for f in filas), 3),
         "reformulacion": resumen_reformulacion(filas) if args.reformular else None,
         "config_recuperacion": config,
     }
@@ -352,7 +339,9 @@ def main() -> None:
 
     total = resultados[0]
     print(f"\nMRR {formatear(total['MRR'])}   Hit@{args.k} {formatear(total[f'Hit@{args.k}'])}   "
-          f"Recall@{args.k} {formatear(total[f'Recall@{args.k}'])}")
+          f"Recall@{args.k} {formatear(total[f'Recall@{args.k}'])}   "
+          f"nDCG@{args.k} {formatear(total[f'nDCG@{args.k}'])}   "
+          f"{meta['segundos_por_pregunta']} s/pregunta (mediana)")
     print(f"Resultados en {salida}/")
 
 

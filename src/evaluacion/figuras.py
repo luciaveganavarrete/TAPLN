@@ -5,18 +5,14 @@ No busca ni calcula métricas nuevas: solo lee lo que escribieron evaluar_recupe
 escribe en --salida una tabla en Markdown (.md, para pegar en la memoria) y, si tiene, una
 figura (.png). Las ejecuciones se llaman como su carpeta (a1_hibrido, a3_filtros...).
 
-    tabla        una fila por ejecución: MRR, Hit@k y Recall@k (total y por fuente), y los
-                 datos de la reformulación si alguna la usa          -> tabla.md
+    tabla        una fila por ejecución: las métricas, Recall@k por fuente, el tiempo y la
+                 reformulación si la hay                             -> tabla.md
     curva        Recall@k para k = 1..20 de varias ejecuciones       -> curva_<fuente>.png
-    diferencias  cada comparación con su diferencia e IC 95 %        -> diferencias.md/.png
+    diferencias  cada comparación con su diferencia (y en test, IC 95 %) -> diferencias.md/.png
     tipos        Recall@k por tipo de pregunta de varias ejecuciones -> tipos.md/.png
 
-USO (desde la raíz del proyecto)
-    python src/evaluacion/figuras.py tabla resultados/a1_bm25 resultados/a1_denso resultados/a1_hibrido --salida figuras/a1
-    python src/evaluacion/figuras.py curva resultados/a1_bm25 resultados/a1_denso resultados/a1_hibrido --salida figuras/a1
-    python src/evaluacion/figuras.py diferencias resultados/a3_filtros/comparacion_con_a2_300.csv \\
-        resultados/a4_peso1/comparacion_con_a3_filtros.csv --salida figuras/decisiones
-    python src/evaluacion/figuras.py tipos resultados/a1_hibrido resultados/a5_expandida --salida figuras/final
+USO (desde la raíz del proyecto; las otras órdenes, igual)
+    python src/evaluacion/figuras.py tabla resultados/a1_bm25 resultados/a1_hibrido --salida figuras/a1
 
 Ojo con las curvas de ejecuciones con distinto tamaño de chunk: el mismo k no es la misma
 cantidad de texto, así que ahí se comparan en la tabla, cada una con su k.
@@ -39,7 +35,7 @@ sys.path.append(str(SRC))
 
 from evaluacion.informes import leer_csv, piezas_anadidas, tabla_md  # noqa: E402
 
-METRICAS = ("MRR", "Hit@k", "Recall@k")  # las de comparar.py
+METRICAS = ("MRR", "Hit@k", "Recall@k", "nDCG@k")  # las de comparar.py
 
 
 # =============================================================================
@@ -104,8 +100,10 @@ def tabla(carpetas: list[Path], salida: Path) -> None:
             "MRR": res["total"]["MRR"],
             "Hit@k": res["total"][f"Hit@{k}"],
             "Recall@k": res["total"][f"Recall@{k}"],
+            "nDCG@k": res["total"][f"nDCG@{k}"],
             "Recall@k libro": res.get("fuente:book", {}).get(f"Recall@{k}"),
             "Recall@k guion": res.get("fuente:script", {}).get(f"Recall@{k}"),
+            "s/pregunta": meta["segundos_por_pregunta"],
             "fallbacks": reform.get("fallbacks"),
             "sin cambios": reform.get("sin_cambios"),
             "palabras (media)": reform.get("palabras_media"),
@@ -141,7 +139,8 @@ def curva(carpetas: list[Path], salida: Path, fuente: str) -> None:
 
 
 def diferencias(comparaciones: list[Path], salida: Path) -> None:
-    """Tabla y figura de varias comparaciones de comparar.py (solo el total)."""
+    """Tabla y figura de varias comparaciones de comparar.py (solo el total). En dev, la
+    figura solo tiene el punto de la diferencia; en test, también la barra del IC 95 %."""
     filas = []
     for ruta in comparaciones:
         if not ruta.exists():
@@ -151,8 +150,7 @@ def diferencias(comparaciones: list[Path], salida: Path) -> None:
         for fila in leer_csv(ruta):
             if fila["grupo"] == "total":
                 filas.append({"comparacion": nombre, **{c: numero(v) for c, v in fila.items() if c != "grupo"}})
-    columnas = list(dict.fromkeys(c for f in filas for c in f))  # todas, aunque alguna comparación sea antigua
-    escribir_tabla(salida, "diferencias", filas, columnas, con_signo=("diferencia", "ic95_inf", "ic95_sup"))
+    escribir_tabla(salida, "diferencias", filas, list(filas[0]), con_signo=("diferencia", "ic95_inf", "ic95_sup"))
     print(f"  {salida / 'diferencias.md'}")
 
     # Un panel por métrica: punto = diferencia media, barra = IC 95 %, línea en el 0.
@@ -162,7 +160,7 @@ def diferencias(comparaciones: list[Path], salida: Path) -> None:
         de_metrica = {f["comparacion"]: f for f in filas if f["metrica"] == metrica}
         for y, nombre in enumerate(nombres):
             f = de_metrica[nombre]
-            if f["ic95_inf"] is not None:
+            if f.get("ic95_inf") is not None:  # el IC solo existe en las comparaciones de test
                 eje.plot([f["ic95_inf"], f["ic95_sup"]], [y, y], color="tab:blue")
             eje.plot(f["diferencia"], y, "o", color="tab:blue")
         eje.axvline(0, color="grey", linestyle="--")

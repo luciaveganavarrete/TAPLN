@@ -95,6 +95,7 @@ def evaluar_ranking(
         rr            1 / primer_rango (0 si ninguna)
         hit[k]        1 si alguna unidad aparece en los k primeros de su fuente
         recall[k]     fracción de unidades de evidencia que aparecen en los k primeros
+        ndcg[k]       nDCG@k (ver ndcg), en cada fuente con evidencia y luego la media
     """
     rangos: dict[str, int | None] = {}
     for unidad in gold:
@@ -107,25 +108,43 @@ def evaluar_ranking(
 
     encontrados = [r for r in rangos.values() if r is not None]
     primer = min(encontrados) if encontrados else None
+    # nDCG: un ranking por fuente, así que se calcula en cada una y se hace la media.
+    por_fuente: dict[str, list[int | None]] = {}
+    for unidad, puesto in rangos.items():
+        por_fuente.setdefault(fuente_de_unidad(unidad), []).append(puesto)
     return {
         "rango_unidad": rangos,
         "primer_rango": primer,
         "rr": 1.0 / primer if primer else 0.0,
         "hit": {k: int(any(r <= k for r in encontrados)) for k in ks},
         "recall": {k: sum(r <= k for r in encontrados) / len(gold) for k in ks},
+        "ndcg": {k: media([ndcg(puestos, k) for puestos in por_fuente.values()]) for k in ks},
     }
 
 
-def agregar(filas: list[dict], ks: tuple[int, ...]) -> dict:
-    """Medias de MRR, Hit@k y Recall@k de un grupo de preguntas.
+def ndcg(puestos: list[int | None], k: int) -> float:
+    """nDCG@k (relevancia binaria) de las unidades de evidencia de UNA fuente. Si varias
+    están en el mismo chunk, ocupan posiciones seguidas (dos en el chunk 2: posiciones 2 y 3),
+    como en el ideal, así que nunca pasa de 1."""
+    posiciones: list[int] = []
+    for puesto in sorted(p for p in puestos if p is not None):
+        posiciones.append(max(puesto, posiciones[-1] + 1) if posiciones else puesto)
+    dcg = sum(1 / math.log2(pos + 1) for pos in posiciones if pos <= k)
+    ideal = sum(1 / math.log2(i + 1) for i in range(1, min(len(puestos), k) + 1))
+    return dcg / ideal if ideal else 0.0
 
-    Cada fila tiene "rr", "hit" y "recall" (con las claves de k en texto: "1", "8"...),
-    como las que devuelve evaluar_ranking() una vez guardadas."""
+
+def agregar(filas: list[dict], ks: tuple[int, ...]) -> dict:
+    """Medias de MRR, Hit@k, Recall@k y nDCG@k de un grupo de preguntas.
+
+    Cada fila tiene "rr", "hit", "recall" y "ndcg" (con las claves de k en texto: "1",
+    "8"...), como las que devuelve evaluar_ranking() una vez guardadas."""
     return {
         "n": len(filas),
         "MRR": media([f["rr"] for f in filas]),
         **{f"Hit@{k}": media([f["hit"][str(k)] for f in filas]) for k in ks},
         **{f"Recall@{k}": media([f["recall"][str(k)] for f in filas]) for k in ks},
+        **{f"nDCG@{k}": media([f["ndcg"][str(k)] for f in filas]) for k in ks},
     }
 
 
@@ -155,44 +174,23 @@ def posible_fuga(pregunta: str, reformulada: str, referencia: str | None) -> boo
 # ESTADÍSTICA PAREADA (lógica pura)
 # =============================================================================
 
-def prueba_signos(mejoran: int, empeoran: int) -> float | None:
-    """p-valor bilateral exacto de la prueba de los signos (los empates no cuentan).
-    None si no hay ninguna pregunta con diferencia."""
-    n = mejoran + empeoran
-    if n == 0:
-        return None
-    cola = sum(math.comb(n, i) for i in range(min(mejoran, empeoran) + 1)) / 2**n
-    return min(1.0, 2 * cola)
-
-
-def bootstrap_ic(diferencias: list[float], remuestreos: int, semilla: int) -> tuple[float, float] | None:
-    """Intervalo de confianza al 95 % de la media de las diferencias (percentiles).
-    Con la semilla fija da siempre el mismo resultado."""
-    if len(diferencias) < 2:
-        return None
+def prueba_aleatorizacion(diferencias: list[float], repeticiones: int, semilla: int) -> float:
+    """p bilateral de la prueba de aleatorización pareada: si las dos ejecuciones fueran
+    iguales, el signo de cada diferencia sería suerte; se cambian al azar y se cuenta en
+    cuántas repeticiones la media queda tan lejos del 0 como la de verdad."""
     rng = np.random.default_rng(semilla)
     datos = np.asarray(diferencias, dtype=float)
-    medias = rng.choice(datos, size=(remuestreos, len(datos)), replace=True).mean(axis=1)
+    signos = rng.choice((-1.0, 1.0), size=(repeticiones, len(datos)))
+    extremas = int((np.abs((signos * datos).mean(axis=1)) >= abs(datos.mean()) - 1e-12).sum())
+    return (extremas + 1) / (repeticiones + 1)
+
+
+def bootstrap_ic(diferencias: list[float], repeticiones: int, semilla: int) -> tuple[float, float]:
+    """IC 95 % de la media de las diferencias (bootstrap pareado, percentiles)."""
+    rng = np.random.default_rng(semilla)
+    datos = np.asarray(diferencias, dtype=float)
+    medias = rng.choice(datos, size=(repeticiones, len(datos)), replace=True).mean(axis=1)
     return float(np.percentile(medias, 2.5)), float(np.percentile(medias, 97.5))
-
-
-def comparar_pareado(base: list[float], brazo: list[float], remuestreos: int, semilla: int) -> dict:
-    """Compara dos listas de valores de las MISMAS preguntas, en el mismo orden."""
-    diferencias = [b - a for a, b in zip(base, brazo)]
-    mejoran = sum(d > 1e-12 for d in diferencias)
-    empeoran = sum(d < -1e-12 for d in diferencias)
-    ic = bootstrap_ic(diferencias, remuestreos, semilla)
-    return {
-        "n": len(diferencias),
-        "media_base": float(np.mean(base)) if base else None,
-        "media_brazo": float(np.mean(brazo)) if brazo else None,
-        "diferencia": float(np.mean(diferencias)) if diferencias else None,
-        "ic95": list(ic) if ic else None,
-        "mejoran": int(mejoran),
-        "empeoran": int(empeoran),
-        "empatan": len(diferencias) - int(mejoran) - int(empeoran),
-        "p_signos": prueba_signos(int(mejoran), int(empeoran)),
-    }
 
 
 # =============================================================================
