@@ -43,7 +43,7 @@ Una entrada por decisión o experimento, en orden cronológico. Copiad la planti
 - **Decisión o experimento:** unidad = **escena**, con id estable `hp1:script:scNNN` (nº de escena original). Cada línea se clasifica por su sangría (cabecera, acción, personaje, acotación, diálogo o transición), con rangos de `x0` medidos sobre el PDF y guardados en `ingesta.toml`. La cabecera se reconoce por su formato (`12 INT. ... 12`, con el número repetido a ambos lados), lo que evita confundirla con una acción que empiece por un número. Se descartan la portada y los números de página. El texto de la escena se reconstruye como `PERSONAJE: (acotación) diálogo`, y los metadatos son `heading`, `int_ext`, `location`, `time`, `characters` y `pages`.
 - **Alternativas consideradas:** una función `cerrar_bloque` con estado compartido. Se sustituyó el 2026-11-01 por añadir el bloque al abrirlo y unir sus líneas al final, con el mismo patrón que en el libro.
 - **Fuente de la idea:** prueba propia: el formato estándar de guion pone cada tipo de línea a una sangría fija.
-- **Resultado:** 133 escenas, numeradas de la 1 a la 191, con saltos de numeración 27→44 y 90→133. Los saltos también existen en el guion original, así que no son un error de extracción. El último elemento es `FADE TO BLACK`, lo que confirma que el guion no se corta antes de tiempo. `lineas_otro` (líneas con sangría inesperada) queda vacío.
+- **Resultado:** 133 escenas, numeradas de la 1 a la 191, con saltos de numeración 27->44 y 90->133. Los saltos también existen en el guion original, así que no son un error de extracción. El último elemento es `FADE TO BLACK`, lo que confirma que el guion no se corta antes de tiempo. `lineas_otro` (líneas con sangría inesperada) queda vacío.
 - **Conclusión:** funcionó. Limitación conocida: una acotación huérfana en la escena 71 (`(consulting her list)`), cuyo diálogo siguiente tiene sangría de acción, probablemente por un fallo de maquetación del original. No se pierde texto: queda como línea suelta de la escena.
 
 ### 2026-10-26 · Diccionario de correcciones y detector de anomalías
@@ -60,7 +60,7 @@ Una entrada por decisión o experimento, en orden cronológico. Copiad la planti
 ### 2026-11-01 · Retirada del sistema de correcciones
 
 - **Fecha:** 2026-11-01
-- **Decisión o experimento:** el profesor indicó que ignoráramos las correcciones del texto (faltas, errores de OCR, etc.), así que se **eliminó todo el sistema**: el diccionario, el detector de anomalías, el informe, el registro de guiones unidos y el código que los aplicaba. El texto se respeta tal como sale del PDF, y la ingesta queda en «extraer → segmentar → guardar».
+- **Decisión o experimento:** el profesor indicó que ignoráramos las correcciones del texto (faltas, errores de OCR, etc.), así que se **eliminó todo el sistema**: el diccionario, el detector de anomalías, el informe, el registro de guiones unidos y el código que los aplicaba. El texto se respeta tal como sale del PDF, y la ingesta queda en «extraer -> segmentar -> guardar».
 - **Alternativas consideradas:** dejar el sistema sin usar (con todas las entradas en `propuesta`). Se descartó porque añadía código y configuración que ya no aportaban nada.
 - **Fuente de la idea:** indicación del profesor.
 - **Resultado:** menos código y sin pasos de revisión manual. Impacto estimado en la calidad: bajo, porque cada error aparece una sola vez en un corpus de unos 3000 párrafos y 133 escenas, y los *embeddings* toleran bien una palabra mal escrita. Puede afectar a una búsqueda léxica exacta de la palabra afectada.

@@ -85,7 +85,7 @@ La extracción se separa del procesado: extraer es lento y depende de los PDFs, 
 
 El texto **no se corrige**. Se probó un sistema de 53 correcciones y un detector de anomalías, pero el profesor indicó que se ignorasen las erratas, los errores de OCR y el dialecto de Hagrid. Se retiró todo el sistema. El impacto estimado es bajo: cada error aparece una vez en un corpus grande y los embeddings toleran bien una palabra mal escrita.
 
-La única normalización que se mantiene afecta **solo a `meta.characters`**: se quitan `(O.S.)`/`(V.O.)`, se separan nombres unidos por `/`, se elimina la puntuación final y se corrige un cero leído como O (`R0N` → `RON`). Es un campo estructural, no texto del documento, y evita que un filtro por personaje falle. El texto de la escena queda intacto.
+La única normalización que se mantiene afecta **solo a `meta.characters`**: se quitan `(O.S.)`/`(V.O.)`, se separan nombres unidos por `/`, se elimina la puntuación final y se corrige un cero leído como O (`R0N` -> `RON`). Es un campo estructural, no texto del documento, y evita que un filtro por personaje falle. El texto de la escena queda intacto.
 
 ## 5. Paso 3: chunking
 
@@ -137,7 +137,7 @@ Al añadir hp2, hp3… el procedimiento es siempre el mismo: declarar las fuente
 
 ### 6.1. BM25 (léxico)
 
-`src/embeddings/embeber_bm25.py` tokeniza el texto en minúsculas, con tokens de letras/dígitos y **partiendo por el apóstrofo** (`didn't` → `didn` + `t`; los restos se eliminan con stopwords). Se usa la variante de IDF de Lucene, siempre positiva:
+`src/embeddings/embeber_bm25.py` tokeniza el texto en minúsculas, con tokens de letras/dígitos y **partiendo por el apóstrofo** (`didn't` -> `didn` + `t`; los restos se eliminan con stopwords). Se usa la variante de IDF de Lucene, siempre positiva:
 
 ```
 idf(t) = log(1 + (N - df(t) + 0,5) / (df(t) + 0,5))
@@ -240,8 +240,8 @@ La clave es que **cada fase tiene un contrato claro** y se comunica por archivos
 
 - **I1** (`datos/procesado/`): unidades con `{unit_id, title, source, chapter|scene, text, meta}`.
 - **I2** (`datos/chunks/`): chunks con `{chunk_id, source, unit_ids, text, meta}`.
-- **I3**: `retrieve(query, k, filtros) → [{chunk_id, score}]`.
-- **I4**: `answer(question, config) → {answer, contexts, citations}`.
+- **I3**: `retrieve(query, k, filtros) -> [{chunk_id, score}]`.
+- **I4**: `answer(question, config) -> {answer, contexts, citations}`.
 - **I5** (`testset.jsonl`): `{qid, question, type, split, reference_answer, gold_evidence}`.
 - **I6** (`resultados/<exp>/`): `config.toml`, `predictions.jsonl`, `metrics.json`.
 
@@ -272,7 +272,7 @@ Y una consulta completa:
 uv run python src/generacion/preguntar.py "What does Hagrid give Harry for his birthday?"
 ```
 
-El flujo real de una pregunta es: **reformulación opcional → cuatro rankings → RRF → selección de los mejores de cada fuente → prompt con cabeceras y citas → LLM local → respuesta con citas válidas e inventadas separadas**. Con la saga cargada, `--titulo hp2` restringe la búsqueda a una entrega filtrando por el prefijo del `chunk_id`; sin filtro se busca en toda la saga, que es el comportamiento deseado para preguntas globales.
+El flujo real de una pregunta es: **reformulación opcional -> cuatro rankings -> RRF -> selección de los mejores de cada fuente -> prompt con cabeceras y citas -> LLM local -> respuesta con citas válidas e inventadas separadas**. Con la saga cargada, `--titulo hp2` restringe la búsqueda a una entrega filtrando por el prefijo del `chunk_id`; sin filtro se busca en toda la saga, que es el comportamiento deseado para preguntas globales.
 
 Los cuatro rankings son siempre dos por tipo de fuente (`book` y `script`), no dos por título. Añadir un libro o un guion **no añade rankings**: añade chunks a un índice existente. Eso mantiene el coste y la lógica de fusión constantes aunque la saga crezca.
 

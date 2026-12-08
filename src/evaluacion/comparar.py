@@ -98,7 +98,7 @@ def imprimir(filas: list[dict], meta_base: dict, meta_nueva: dict, en_test: bool
     print(f"\nTiempo de búsqueda por pregunta (mediana): base {meta_base['segundos_por_pregunta']} s, "
           f"nueva {meta_nueva['segundos_por_pregunta']} s")
     if meta_base["configuracion"]["chunks"] != meta_nueva["configuracion"]["chunks"]:
-        print("⚠️  Chunks de distinto tamaño: el MRR y el nDCG@k no se pueden comparar (solo Recall@k y Hit@k).")
+        print("Chunks de distinto tamaño: el MRR y el nDCG@k no se pueden comparar (solo Recall@k y Hit@k).")
 
 
 def main() -> None:
@@ -113,7 +113,7 @@ def main() -> None:
     if set(base) != set(nueva):
         sys.exit(f"Las dos ejecuciones no tienen las mismas preguntas con evidencia ({len(base)} y {len(nueva)}).")
     if meta_base["testset_sha256"] != meta_nueva["testset_sha256"]:
-        print("⚠️  Las dos ejecuciones no usaron el mismo test set (sha256 distinto).")
+        print("Las dos ejecuciones no usaron el mismo test set (sha256 distinto).")
 
     en_test = meta_base["split"] == meta_nueva["split"] == "test"
     filas = comparar(meta_base, base, meta_nueva, nueva, en_test)

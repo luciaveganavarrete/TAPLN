@@ -146,7 +146,7 @@ def diferencias(comparaciones: list[Path], salida: Path) -> None:
         if not ruta.exists():
             sys.exit(f"No existe {ruta} (¿has ejecutado comparar.py?)")
         base = ruta.stem.removeprefix("comparacion_con_")
-        nombre = f"{base} → {ruta.parent.name}"
+        nombre = f"{base} -> {ruta.parent.name}"
         for fila in leer_csv(ruta):
             if fila["grupo"] == "total":
                 filas.append({"comparacion": nombre, **{c: numero(v) for c, v in fila.items() if c != "grupo"}})

@@ -72,7 +72,7 @@ Las figuras van a `figuras/busqueda/`.
 | Decisión | Motivo |
 |---|---|
 | Buscar **por separado en libro y guion**, nunca juntos | Ya se comprobó que buscar todo junto es peor. Además, BM25 funciona mejor con un índice por fuente. |
-| **No filtrar por fuente** ("in the film" → buscar solo en el guion) | Si el filtro se equivoca, el pasaje correcto no llega nunca al LLM y no hay forma de arreglarlo después. No filtrar apenas cuesta nada. Ver [3.1](#31-por-qué-no-filtramos-por-fuente). |
+| **No filtrar por fuente** ("in the film" -> buscar solo en el guion) | Si el filtro se equivoca, el pasaje correcto no llega nunca al LLM y no hay forma de arreglarlo después. No filtrar apenas cuesta nada. Ver [3.1](#31-por-qué-no-filtramos-por-fuente). |
 | Las preguntas de una sola fuente siguen diciendo "in the book" / "in the film" | El LLM necesita saber de qué fuente se pregunta. En la búsqueda esas palabras casi no influyen. Ver [3.2](#32-qué-hacen-in-the-book--in-the-film-en-una-pregunta). |
 | Mantener la cabecera de los chunks del libro (`[HP1 - BOOK - Chapter N: título]`) | Lo útil es el título del capítulo; "book" y "HP1" casi no pesan en BM25. |
 | **No experimentar** con: el formato de la cabecera, la `k = 60` del RRF, los `k1`/`b` de BM25, el solape ni el modelo denso | Se espera poco efecto, y así no gastamos tiempo en experimentos de poco valor. |
@@ -185,7 +185,7 @@ La configuración final se mide **una sola vez** sobre `test` (`--split test --c
 - Muchas preguntas usan otras palabras que el texto, lo que prueba de verdad al buscador denso.
 - Las no-respondibles son variadas, y las perturbadas son realistas.
 
-### ⚠️ Pendiente antes de los experimentos
+### Pendiente antes de los experimentos
 
 **1. Faltan preguntas que filtren por capítulo o por escena** (tipo `referencia`).
 - **Problema:** ahora mismo ninguna pregunta nombra un capítulo o una escena, así que A3 no puede medir esos filtros: solo mediría el de obra.

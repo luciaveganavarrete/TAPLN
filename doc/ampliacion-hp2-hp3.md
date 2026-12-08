@@ -114,7 +114,7 @@ Cambios en [guion.py](../src/ingesta/guion.py), todos genéricos:
 - **Cabecera de escena (`_CABECERA`):** admite escenas con letra (`13B`), sin `INT./EXT.` y con o sin el número repetido al final.
 - **`(CONT'D)`:** se quita de `meta.characters` como ya se hacía con `(O.S.)` y `(V.O.)`, pero el texto de la escena queda tal cual.
 - **Acotación:** solo cuenta como tal si empieza por `(` o continúa una abierta; si no, es un cartel y se trata como acción.
-- **`saltos_numeracion`:** ya no marca como salto las escenas con letra (`45` → `45A` → `46`).
+- **`saltos_numeracion`:** ya no marca como salto las escenas con letra (`45` -> `45A` -> `46`).
 - Un diálogo de hp3 caía en x0 193,9 y se clasificaba mal: el rango de diálogo se ensanchó a 184–195.
 
 ### 3.5 Código que se quitó

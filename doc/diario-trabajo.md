@@ -33,7 +33,7 @@ Registrado el 1/11/2026. Cada entrada recoge la decisión tomada, el motivo y el
   - Se descartan la portada y los números de página.
   - El texto de la escena se reconstruye como `PERSONAJE: (acotación) diálogo`, de modo que se entiende sin el layout.
   - Los metadatos de cada escena son `heading`, `int_ext`, `location`, `time`, `characters` y `pages`.
-- **Resultado:** 133 escenas, numeradas de la 1 a la 191, con saltos de numeración 27→44 y 90→133. Esos saltos también están en el guion original, así que no son un error de extracción. El último elemento es `FADE TO BLACK`, lo que confirma que el guion no se corta antes de tiempo.
+- **Resultado:** 133 escenas, numeradas de la 1 a la 191, con saltos de numeración 27->44 y 90->133. Esos saltos también están en el guion original, así que no son un error de extracción. El último elemento es `FADE TO BLACK`, lo que confirma que el guion no se corta antes de tiempo.
 - **Limitación conocida:** una acotación huérfana en la escena 71 (`(consulting her list)`), cuyo diálogo siguiente tiene sangría de acción, probablemente por un fallo de maquetación del original. No se pierde texto: queda como línea suelta de la escena.
 
 ### 4. Decisión de no corregir el texto
@@ -44,7 +44,7 @@ Registrado el 1/11/2026. Cada entrada recoge la decisión tomada, el motivo y el
 - **Distinción que se hizo:** un error de **OCR** lo introduce la digitalización del documento y no está en el texto original, mientras que una **errata original** la escribió el guionista. Cada entrada del diccionario llevaba su tipo.
 - **Decisión:** el profesor indicó que se ignorasen las correcciones del texto, así que se **eliminó todo el sistema** (diccionario, detector, informe y el código que lo aplicaba). El texto se respeta tal como sale del PDF.
 - **Impacto estimado:** bajo. Cada error aparece una sola vez en un corpus de unos 3000 párrafos y 133 escenas, y los *embeddings* toleran bien una palabra mal escrita. Puede afectar a una búsqueda léxica exacta de la palabra afectada.
-- **Resultado:** la ingesta queda en "extraer → trocear → guardar", con menos código y sin pasos de revisión manual.
+- **Resultado:** la ingesta queda en "extraer -> trocear -> guardar", con menos código y sin pasos de revisión manual.
 
 ### 5. Única normalización mantenida: nombres de personaje en los metadatos
 

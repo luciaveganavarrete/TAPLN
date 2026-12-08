@@ -90,9 +90,9 @@ Las fases se pasan los datos con una estructura fija. Mientras se respete, se pu
 
 | Contrato | Entre | Estructura |
 |---|---|---|
-| I1 | Segmentación → troceado | `{unit_id, title, source, chapter \| scene, text, meta}` |
-| I2 | Troceado → indexado y búsqueda | `{chunk_id, source, unit_ids, text, meta}` |
-| I3 | Búsqueda → generación | `{fuente: [{chunk_id, source, text, score, rank_bm25, rank_denso, ...}]}` |
+| I1 | Segmentación -> troceado | `{unit_id, title, source, chapter \| scene, text, meta}` |
+| I2 | Troceado -> indexado y búsqueda | `{chunk_id, source, unit_ids, text, meta}` |
+| I3 | Búsqueda -> generación | `{fuente: [{chunk_id, source, text, score, rank_bm25, rank_denso, ...}]}` |
 | I4 | Salida del sistema | `{question, answer, contexts, citations, invented_citations, abstained, ...}` |
 
 ### 1.6. Configuración y ejecución
@@ -220,7 +220,7 @@ Cada escena guarda en `meta` la cabecera completa, separada en `int_ext`, `locat
 
 El texto no se corrige. Al principio se hizo un sistema de corrección con un diccionario de 53 entradas (guiones perdidos, palabras pegadas, caracteres raros, errores de OCR y erratas del propio guion) y un detector de anomalías que generaba un informe para revisarlo a mano. El profesor indicó que se ignorasen las erratas, los errores de OCR y la forma de hablar de los personajes, así que se quitó todo. El efecto es pequeño: cada error aparece una sola vez entre miles de párrafos y los embeddings soportan bien una palabra mal escrita. Solo puede afectar a una búsqueda léxica exacta de esa palabra.
 
-Lo único que se normaliza es el campo de metadatos `meta.characters`, no el texto. La función `personajes_de` quita las marcas `(O.S.)`, `(V.O.)` y `(CONT'D)`, separa los nombres unidos con `/` cuando hablan varios personajes a la vez, quita la puntuación final (`HAGRID.` → `HAGRID`) y cambia un cero pegado a una letra por una O (`R0N` → `RON`). Sin esto, `RON` y `R0N` serían dos personajes distintos y un filtro por personaje no encontraría esas escenas. Como es un campo de metadatos y no texto del documento, no va en contra de la indicación de no corregir el texto.
+Lo único que se normaliza es el campo de metadatos `meta.characters`, no el texto. La función `personajes_de` quita las marcas `(O.S.)`, `(V.O.)` y `(CONT'D)`, separa los nombres unidos con `/` cuando hablan varios personajes a la vez, quita la puntuación final (`HAGRID.` -> `HAGRID`) y cambia un cero pegado a una letra por una O (`R0N` -> `RON`). Sin esto, `RON` y `R0N` serían dos personajes distintos y un filtro por personaje no encontraría esas escenas. Como es un campo de metadatos y no texto del documento, no va en contra de la indicación de no corregir el texto.
 
 ### 3.4. Identificadores estables
 
