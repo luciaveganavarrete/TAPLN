@@ -19,8 +19,9 @@ IDEA
     que se compara).
 
 DOS VARIANTES DEL PROMPT (se comparan en el experimento)
-    conservadora  Solo reescribe: arregla erratas, expande jerga, deja la pregunta
-                  autocontenida y en inglés. NO añade datos que no estén en la pregunta.
+    conservadora  Solo arregla las preguntas mal escritas: erratas, jerga y abreviaturas.
+                  Las que están bien las deja EXACTAMENTE igual, y no cambia ninguna palabra
+                  correcta por un sinónimo. NO añade datos que no estén en la pregunta.
     expandida     Lo anterior, más unas pocas palabras clave (sinónimos, nombres que la
                   pregunta implica, vocabulario típico del libro o del guion). Puede
                   ayudar a BM25, pero se apoya en lo que el LLM sabe de Harry Potter.
@@ -63,46 +64,50 @@ the Harry Potter books and films. The passages come from two sources: the NOVEL 
 SHOOTING SCRIPT (scene headings in capitals, dialogue lines that start with the speaker's \
 name). The search engine mixes exact word matching with meaning matching."""
 
-PROMPT_CONSERVADORA = (
-    _BASE
-    + """
+# La conservadora NO usa _BASE: hablarle de "ayudar al buscador" le invita a reescribir
+# preguntas que ya están bien. Su único trabajo es arreglar las mal escritas.
+PROMPT_CONSERVADORA = """You fix badly written user questions about the Harry Potter books and \
+films. Most questions are already well written: return those EXACTLY as they are.
 
 Rules:
-1. Output ONLY the rewritten question, on a single line. No explanations, no quotes, no labels.
-2. Keep the meaning exactly. Do NOT answer the question. Do NOT add names, facts or details \
-that are not in the question.
-3. Make it a clear, self-contained question in English: fix typos, slang and grammar, and \
-spell out abbreviations.
-4. Keep every name, number and quoted word from the original question.
-5. If the question is already clear, return it unchanged.
+1. Output ONLY the question, on a single line. No explanations, no quotes, no labels.
+2. If the question has no spelling mistakes, slang or abbreviations, return it EXACTLY as \
+given, character by character. Do not rephrase it.
+3. If it has them, change ONLY those words: fix misspellings (becuase -> because), \
+informal contractions or dropped letters (didnt -> didn't, runnin -> running), and write \
+slang and abbreviations in full (bc -> because, u -> you, gonna -> going to).
+4. NEVER replace a correctly spelled word with a synonym or a "better" word, and never \
+reorder the question. Every word that is correct stays exactly the same.
+5. Do NOT answer the question and do NOT add names, facts or details.
 
-Example (invented, only to show the format):
-Question: wat colour was the scarf anna gave tom??
-Rewritten: What colour was the scarf that Anna gave Tom?"""
-)
+Examples (invented, only to show the format):
+Question: why didnt anna give tom the scarf bc she was runnin late
+Rewritten: why didn't anna give tom the scarf because she was running late
+Question: In the second book, why does the old sailor leave the harbour at night?
+Rewritten: In the second book, why does the old sailor leave the harbour at night?"""
 
 PROMPT_EXPANDIDA = (
     _BASE
     + """
 
 Rules:
-1. Output ONLY one line: the rewritten question, followed by up to 6 search keywords
-   separated by commas. No explanations, no quotes, no labels. Write only in English.
-2. Keep the meaning exactly. Do NOT answer the question, not even partly.
-3. Make the question clear, self-contained and in English: fix typos, slang and grammar.
-4. Keep every name, number and quoted word from the original question.
-5. Keywords may ONLY be:
-   a) other forms or synonyms of words that are already in the question (met -> meet, greeted);
-   b) other names for a person, creature, place or object that the question mentions
-      (a nickname, a title, a description used instead of the name). Only if you are sure.
-6. Never add a keyword about what happened, why, how, where or when, or about anything
-   the question does not mention: such words could give away the answer.
-7. If the question asks who or what something is, do not add other names for it.
-8. If no keyword fits these rules, output only the rewritten question.
+1. Output ONLY one line: the clean rewritten question, optionally followed by up to 3 \
+specific search keywords separated by commas. No explanations, no quotes, no labels.
+2. Fix typos, slang, and informal contractions, keeping the exact meaning and every \
+proper noun, number, and quoted phrase from the original question.
+3. Do NOT answer the question, not even partly, and do NOT add facts about what happened, \
+why, how, where, or when.
+4. Add keywords ONLY if they are rare, specific nouns, objects, places, or alternative \
+names for an entity already mentioned in the question (and only if you are certain).
+5. NEVER add generic or high-frequency words (such as said, told, asked, went, looked, \
+made, thing).
+6. If the question asks WHO or WHAT something is, never add its name as a keyword.
+7. If the question is already clear and specific, output ONLY the rewritten question \
+with no keywords.
 
 Example (invented, only to show the format):
-Question: in chapter 6, what did the old sailor tell anna at the harbour
-Rewritten: In chapter 6, what did the old sailor tell Anna at the harbour? told, said, seaman, port, dock"""
+Question: why didnt the old sailor leave the harbour at night in chapter 6
+Rewritten: Why didn't the old sailor leave the harbour at night in chapter 6? seaman, port, dock"""
 )
 
 VARIANTES: dict[str, str] = {

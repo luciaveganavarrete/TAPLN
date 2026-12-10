@@ -70,11 +70,11 @@ k = 60
 # escrito (p. ej. "densso"), buscar.py se para con un aviso.
 [rrf.pesos.book]
 bm25  = 1.0
-denso = 2.0
+denso = 1.0
 
 [rrf.pesos.script]
 bm25  = 1.0
-denso = 2.0
+denso = 1.0
 
 [rerank]
 # Cross-encoder que inclina el top-N ya fusionado con RRF. No es un LLM: es un BERT
@@ -136,12 +136,27 @@ activa = true
 #            preposición ("in the first book"): "the first book Lockhart signs" no filtra
 [filtros.titulos.hp1]
 nombres = ["philosopher's stone", "sorcerer's stone"]
-alias = ["hp1", "first book", "first film", "first movie"]
+alias = [
+    "hp1",
+    "first book", "first film", "first movie",
+    "1st book", "1st film", "1st movie",
+    "book 1", "film 1", "movie 1",
+]
 
 [filtros.titulos.hp2]
 nombres = ["chamber of secrets"]
-alias = ["hp2", "second book", "second film", "second movie"]
+alias = [
+    "hp2",
+    "second book", "second film", "second movie",
+    "2nd book", "2nd film", "2nd movie",
+    "book 2", "film 2", "movie 2",
+]
 
 [filtros.titulos.hp3]
 nombres = ["prisoner of azkaban"]
-alias = ["hp3", "third book", "third film", "third movie"]
+alias = [
+    "hp3",
+    "third book", "third film", "third movie",
+    "3rd book", "3rd film", "3rd movie",
+    "book 3", "film 3", "movie 3",
+]

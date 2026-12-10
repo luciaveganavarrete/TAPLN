@@ -1,0 +1,150 @@
+{
+  "fecha_utc": "2026-12-09T15:58:11+00:00",
+  "comando": "src/evaluacion/evaluar_recuperacion.py --modo hibrido --config src/config/experimentos/recuperacion_400.toml --k 6 --salida resultados/busqueda/a2_400",
+  "testset": "evaluacion/testset/testset.jsonl",
+  "testset_sha256": "000277238a9c0a4a290c99c1e361e57efa74b59187af2cf34b03e003b3daae2a",
+  "split": "dev",
+  "n_preguntas": 98,
+  "n_con_evidencia": 86,
+  "n_sin_evidencia": 12,
+  "k_principal": 6,
+  "ks": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    8,
+    10,
+    12,
+    15,
+    20
+  ],
+  "top_pedido": 20,
+  "configuracion": {
+    "toml": "src/config/experimentos/recuperacion_400.toml",
+    "chunks": "datos/chunks_400",
+    "modo": "hibrido",
+    "filtros": false,
+    "rerank": null,
+    "reformulacion": null,
+    "candidatos_por_ranking": 50
+  },
+  "preguntas_con_filtro": 0,
+  "segundos_por_pregunta": 0.016,
+  "reformulacion": null,
+  "config_recuperacion": {
+    "titulos": [
+      "hp1",
+      "hp2",
+      "hp3"
+    ],
+    "sources": [
+      "book",
+      "script"
+    ],
+    "salidas": {
+      "chunks": "datos/chunks_400",
+      "embeddings": "datos/embeddings_400"
+    },
+    "bm25": {
+      "k1": 1.5,
+      "b": 0.75
+    },
+    "denso": {
+      "modelo": "BAAI/bge-base-en-v1.5",
+      "batch_size": 32,
+      "prefijo_consulta": "Represent this sentence for searching relevant passages: "
+    },
+    "busqueda": {
+      "modo": "hibrido"
+    },
+    "rrf": {
+      "k": 60,
+      "pesos": {
+        "book": {
+          "bm25": 1.0,
+          "denso": 1.0
+        },
+        "script": {
+          "bm25": 1.0,
+          "denso": 1.0
+        }
+      }
+    },
+    "rerank": {
+      "activa": false,
+      "modelo": "cross-encoder/ms-marco-MiniLM-L6-v2",
+      "candidatos": 10,
+      "batch_size": 16,
+      "max_length": 512,
+      "peso": 0.05
+    },
+    "reformulacion": {
+      "activa": false,
+      "variante": "conservadora",
+      "combinar": "reemplazar",
+      "modelo": "qwen2.5:14b",
+      "max_tokens": 96,
+      "max_palabras": 60
+    },
+    "filtros": {
+      "activa": false,
+      "titulos": {
+        "hp1": {
+          "nombres": [
+            "philosopher's stone",
+            "sorcerer's stone"
+          ],
+          "alias": [
+            "hp1",
+            "first book",
+            "first film",
+            "first movie",
+            "1st book",
+            "1st film",
+            "1st movie",
+            "book 1",
+            "film 1",
+            "movie 1"
+          ]
+        },
+        "hp2": {
+          "nombres": [
+            "chamber of secrets"
+          ],
+          "alias": [
+            "hp2",
+            "second book",
+            "second film",
+            "second movie",
+            "2nd book",
+            "2nd film",
+            "2nd movie",
+            "book 2",
+            "film 2",
+            "movie 2"
+          ]
+        },
+        "hp3": {
+          "nombres": [
+            "prisoner of azkaban"
+          ],
+          "alias": [
+            "hp3",
+            "third book",
+            "third film",
+            "third movie",
+            "3rd book",
+            "3rd film",
+            "3rd movie",
+            "book 3",
+            "film 3",
+            "movie 3"
+          ]
+        }
+      }
+    }
+  }
+}

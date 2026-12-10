@@ -15,10 +15,10 @@ procesado = "datos/procesado"
 chunks = "datos/chunks_200"
 
 [tokens]
-# Estimación de tokens = palabras x este factor (RAG.pdf: "1 word ~ 1.5 tokens").
-# Es solo una aproximación: cuando se decida el modelo de embeddings (B1), comprobar con su
-# tokenizador real que ningún chunk supera el límite del modelo.
-tokens_por_palabra = 1.5
+# Los tamaños (objetivo, maximo, solape, minimo) se cuentan con el tokenizador real de este
+# modelo: el mismo que [denso] modelo de recuperacion.toml. Así ningún chunk pasa de su
+# límite (512 tokens), porque "maximo" se mide igual que lo mide el modelo.
+modelo = "BAAI/bge-base-en-v1.5"
 
 [libro]
 # Se cierra el chunk al llegar a "objetivo"; "maximo" es el tope duro.
