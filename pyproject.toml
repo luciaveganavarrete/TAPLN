@@ -1,7 +1,7 @@
 [project]
 name = "proyecto-rag-hp"
 version = "0.1.0"
-description = "Add your description here"
+description = "Sistema RAG para responder preguntas sobre los libros y los guiones de Harry Potter 1-3"
 readme = "README.md"
 authors = [
     { name = "luciaveganavarrete", email = "lucia.vega.navarrete@udc.es" }
@@ -11,11 +11,9 @@ dependencies = [
     "pdfplumber==0.11.10",
     "numpy",
     "sentence-transformers",
+    "transformers",
     "matplotlib>=3.11.2",
 ]
-
-[project.scripts]
-proyecto-rag-hp = "proyecto_rag_hp:main"
 
 [build-system]
 requires = ["uv_build>=0.13.1,<0.14.0"]
@@ -25,5 +23,10 @@ build-backend = "uv_build"
 package = true
 
 [tool.uv.build-backend]
-module-name = ["comun", "ingesta", "chunking"]
+module-name = ["comun", "ingesta", "chunking", "embeddings", "busqueda", "generacion"]
 module-root = "src"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+]
