@@ -1,12 +1,12 @@
 {
-  "fecha_utc": "2026-12-09T15:53:43+00:00",
-  "comando": "src/evaluacion/evaluar_recuperacion.py --modo hibrido --salida resultados/busqueda/a1_hibrido",
+  "fecha_utc": "2026-12-12T17:59:52+00:00",
+  "comando": "src/evaluacion/evaluar_recuperacion.py --modo hibrido --salida resultados\\busqueda\\a1_hibrido",
   "testset": "evaluacion/testset/testset.jsonl",
-  "testset_sha256": "000277238a9c0a4a290c99c1e361e57efa74b59187af2cf34b03e003b3daae2a",
+  "testset_sha256": "d7768e090a523536d9cfe2dff7470e6041ae3115873d4fc6d456ab8cbbfae52a",
   "split": "dev",
-  "n_preguntas": 98,
-  "n_con_evidencia": 86,
-  "n_sin_evidencia": 12,
+  "n_preguntas": 150,
+  "n_con_evidencia": 132,
+  "n_sin_evidencia": 18,
   "k_principal": 8,
   "ks": [
     1,
@@ -32,7 +32,7 @@
     "candidatos_por_ranking": 50
   },
   "preguntas_con_filtro": 0,
-  "segundos_por_pregunta": 0.025,
+  "segundos_por_pregunta": 0.034,
   "reformulacion": null,
   "config_recuperacion": {
     "titulos": [
