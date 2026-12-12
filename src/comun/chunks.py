@@ -6,9 +6,15 @@ un módulo de embeddings.
 """
 
 import hashlib
+import re
 import sys
 
 from comun.archivos import leer_jsonl, ruta
+
+# Un chunk_id tiene la forma hp1:book:ch04:c003 o hp1:script:sc057:c001. La expresión
+# busca ids sin exigir corchetes, porque a veces el modelo escribe [id1, id2] en un
+# solo par de corchetes. La usan la generación (citas), la evaluación y el juez.
+PATRON_CHUNK_ID = re.compile(r"[A-Za-z0-9_]+:(?:book|script):[A-Za-z0-9_]+:[A-Za-z0-9_]+")
 
 
 def chunks_por_source(config: dict, source: str) -> list[dict]:

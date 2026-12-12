@@ -1,6 +1,8 @@
-"""Cliente del LLM generador: un modelo local servido por Ollama.
+"""Cliente de Ollama (el LLM local), compartido por la generación y la búsqueda.
 
-Un único punto de entrada, `generar()`. Solo usa la librería estándar (urllib)
+Lo usan generacion/responder.py (para responder) y busqueda/reformular.py (para reescribir
+la pregunta antes de buscar). Un único punto de entrada, `generar()`. Solo usa la
+librería estándar (urllib)
 
 LO QUE HACE ADEMÁS DE LLAMAR AL MODELO
     - Caché en disco: la misma petición (modelo, parámetros y prompt) no se vuelve a
@@ -9,8 +11,12 @@ LO QUE HACE ADEMÁS DE LLAMAR AL MODELO
     - Fija el tamaño de contexto (num_ctx). Si no, Ollama usa el suyo por defecto
       (4096 en esta máquina) y, cuando el prompt no cabe, lo recorta EN SILENCIO.
 
+CONFIGURACIÓN: cada módulo le pasa la suya, con dos secciones: [ollama] (modelo y url) y
+[llm] (temperatura, max_tokens, num_ctx...). La generación usa las de generacion.toml; la
+reformulación monta las suyas a partir de [reformulacion] de recuperacion.toml.
+
 REQUISITO: Ollama en marcha y el modelo descargado (`ollama list` debe mostrarlo con el
-mismo nombre que [ollama] modelo de generacion.toml).
+mismo nombre que el modelo configurado).
 """
 
 from __future__ import annotations
@@ -59,7 +65,7 @@ class RespuestaLLM:
 
 @dataclass(frozen=True)
 class ParametrosLLM:
-    """Configuración resuelta de [llm] y [ollama] de generacion.toml."""
+    """Configuración resuelta de las secciones [llm] y [ollama] que se le pasan."""
 
     modelo: str
     url: str
@@ -73,13 +79,13 @@ class ParametrosLLM:
 
     @classmethod
     def desde_config(cls, config: dict) -> "ParametrosLLM":
-        """Lee generacion.toml y falla con un mensaje claro si falta el modelo."""
+        """Lee [llm] y [ollama] y falla con un mensaje claro si falta el modelo."""
         seccion = config.get("llm", {})
         ollama = config.get("ollama", {})
 
         modelo = ollama.get("modelo", "")
         if not modelo:
-            sys.exit("Falta [ollama] modelo = ... en generacion.toml")
+            sys.exit("Falta el modelo de Ollama en la configuración ([ollama] modelo)")
 
         return cls(
             modelo=modelo,
@@ -228,7 +234,7 @@ def _llamar_ollama(parametros: ParametrosLLM, sistema: str, usuario: str) -> Res
 def generar(sistema: str, usuario: str, config: dict) -> RespuestaLLM:
     """Genera una respuesta con Ollama (o la devuelve de la caché).
 
-    `config` es el diccionario de generacion.toml. Una respuesta vacía se devuelve con
+    `config` tiene las secciones [llm] y [ollama]. Una respuesta vacía se devuelve con
     `vacia=True` y NO se guarda en la caché.
     """
     parametros = ParametrosLLM.desde_config(config)

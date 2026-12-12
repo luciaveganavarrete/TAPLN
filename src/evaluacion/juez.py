@@ -39,14 +39,14 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC))
-sys.path.append(str(SRC / "embeddings"))
 
 from comun.archivos import cargar_toml, leer_jsonl  # noqa: E402
-from evaluacion.metricas import comparar_pareado, leer_testset  # noqa: E402
-from generacion.llm import generar  # noqa: E402
-from generacion.prompt import PATRON_CHUNK_ID, extraer_citas  # noqa: E402
+from comun.chunks import PATRON_CHUNK_ID  # noqa: E402
+from comun.llm import generar  # noqa: E402
+from evaluacion.metricas import TESTSET_POR_DEFECTO, comparar_pareado, leer_testset  # noqa: E402
+from generacion.prompt import extraer_citas  # noqa: E402
 
-TESTSET = "evaluacion/testset/testset.jsonl"
+TESTSET = TESTSET_POR_DEFECTO
 CONFIG_GENERACION = "src/config/generacion.toml"
 CONFIG_JUEZ = "src/config/juez.toml"
 NO_RESPONDIBLE = "no-respondible"
@@ -330,8 +330,12 @@ def comando_responder(args: argparse.Namespace) -> None:
 
     config = cargar_toml(args.config)
     respondedor = Respondedor(config)
-    sistema = {"modo": respondedor.modo, "por_source": respondedor.por_source, "rerank": respondedor.rerank,
-               "reformulacion_activa": respondedor.reformulacion.activa, "modelo": config["ollama"]["modelo"]}
+    buscador = respondedor.buscador
+    sistema = {
+        "estrategia": respondedor.modo, "por_source": respondedor.por_source,
+        "busqueda": buscador.modo, "filtros": buscador.filtros_activos, "rerank": buscador.rerank_activo,
+        "reformulacion_activa": buscador.parametros_reformulacion.activa, "modelo": config["ollama"]["modelo"],
+    }
     destino.parent.mkdir(parents=True, exist_ok=True)
     with destino.open("a", encoding="utf-8") as archivo:
         for i, registro in enumerate(pendientes, 1):

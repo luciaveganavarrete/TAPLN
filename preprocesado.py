@@ -26,11 +26,11 @@ def main() -> None:
 
     # 4.1. Generando el índice léxico BM25
     print("\n--- Paso 4.1: Generando índice BM25 ---")
-    ejecutar(["uv", "run", "python", "src/embeddings/embeber_bm25.py", "--config", "src/config/embeddings.toml"])
+    ejecutar(["uv", "run", "python", "src/embeddings/embeber_bm25.py", "--config", "src/config/recuperacion.toml"])
 
     # 4.2. Generando los embeddings semánticos densos
     print("\n--- Paso 4.2: Generando embeddings densos ---")
-    ejecutar(["uv", "run", "python", "src/embeddings/embeber_denso.py", "--config", "src/config/embeddings.toml"])
+    ejecutar(["uv", "run", "python", "src/embeddings/embeber_denso.py", "--config", "src/config/recuperacion.toml"])
 
     print("Pipeline completado!!!!")
 

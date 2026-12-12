@@ -157,7 +157,7 @@ El reranker reordena los primeros resultados con un modelo que lee consulta y ch
 | c | Resumen de capítulo o escena que se antepone al chunk (una llamada por unidad) | Barato en cuota | Depende del LLM | 3-5 |
 | d | Contextual Retrieval completo (diapositiva 27: documento entero + chunk, 50-100 tokens por chunk) | Es la técnica de la clase | Mandar el libro (~100k tokens) por chunk no cabe en capa gratuita; solo viable con modelo local de contexto largo o usando el capítulo como "documento" | 6-10 |
 
-#### B6. Preguntas comparativas libro↔guion [M4]
+#### B6. Preguntas comparativas libro<->guion [M4]
 
 Aunque la solución llegue más tarde, el índice necesita desde el principio el metadato source.
 
@@ -167,7 +167,7 @@ Aunque la solución llegue más tarde, el índice necesita desde el principio el
 | b | Recuperar top-k por fuente con la misma consulta y etiquetar [BOOK] y [SCRIPT] | Los dos top-k pueden ser poco relevantes | 3-5 |
 | c | Un LLM descompone la pregunta en subconsultas por fuente y luego sintetiza | Más llamadas al LLM | 6-10 |
 | d | Clasificar el tipo de pregunta y usar una estrategia por tipo | Clasificar mal rompe el flujo | 5-8 |
-| e | Alineación escena↔capítulo precomputada | Mucha investigación | 10-20 |
+| e | Alineación escena<->capítulo precomputada | Mucha investigación | 10-20 |
 
 ### Bloque C: generación
 
@@ -342,8 +342,8 @@ Contratos de integración. Si alguien cambia uno, avisa antes y lo versionáis:
 
 - I1. datos/procesado/{book,script}.jsonl: {unit_id, source, chapter|scene, text, meta}.
 - I2. chunks.jsonl: {chunk_id, source, unit_ids, text, meta}.
-- I3. retrieve(query, k, filters) → [{chunk_id, score}].
-- I4. answer(question, config) → {answer, contexts, citations}.
+- I3. retrieve(query, k, filters) -> [{chunk_id, score}].
+- I4. answer(question, config) -> {answer, contexts, citations}.
 - I5. testset.jsonl: {qid, question, type, split, reference_answer, gold_evidence}.
 - I6. resultados/<exp>/{config.toml, predictions.jsonl, metrics.json}.
 
@@ -367,7 +367,7 @@ Total: unas 125-195 h, es decir 42-65 h por persona.
 
 ### Camino crítico
 
-M0 → M1 (o esqueleto sobre muestras) → M2 → M4 (necesita el dev de M3) → M6 → M8 → M9/M10. M3 está en el camino crítico por el dev set. M5 está fuera, pero M8 la necesita.
+M0 -> M1 (o esqueleto sobre muestras) -> M2 -> M4 (necesita el dev de M3) -> M6 -> M8 -> M9/M10. M3 está en el camino crítico por el dev set. M5 está fuera, pero M8 la necesita.
 
 ### Qué se puede empezar hoy sin decidir nada
 

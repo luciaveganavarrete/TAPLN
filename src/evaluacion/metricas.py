@@ -1,9 +1,8 @@
 """Funciones compartidas por los scripts de evaluación: leer el test set y calcular métricas.
 
-Las usan comparar_reformulacion.py (experimento E16) y evaluar.py. Están aquí, y no en uno
-de esos scripts, para que ningún script tenga que importar de otro.
-
-Son las mismas funciones que había en comparar_reformulacion.py, movidas sin cambios.
+Las usan los scripts de evaluación (evaluar_recuperacion.py, comparar.py y, más adelante,
+evaluar_generacion.py). Están aquí, y no en uno de esos scripts, para que ningún script
+tenga que importar de otro. Todo es lógica pura salvo leer el test set y los chunks.
 """
 
 import math
@@ -15,10 +14,10 @@ from pathlib import Path
 import numpy as np
 
 from comun.archivos import leer_jsonl
-from comun.chunks import chunks_por_source
-from generacion.prompt import PATRON_CHUNK_ID
+from comun.chunks import PATRON_CHUNK_ID, chunks_por_source
 
-KS_POR_DEFECTO = (1, 3, 5, 8)
+# Ruta del test set (desde la raíz del proyecto) que usan por defecto los scripts de evaluación.
+TESTSET_POR_DEFECTO = "evaluacion/testset/testset.jsonl"
 
 
 # =============================================================================
@@ -33,6 +32,17 @@ def unidades_gold(registro: dict) -> list[str]:
         if unidad and unidad not in unidades:
             unidades.append(unidad)
     return unidades
+
+
+def variante_de(registro: dict) -> str | None:
+    """Cómo nombra la obra una pregunta factual, según su campo q_variant del test set:
+    "title" (el título completo), "ordinal" ("the first book") o "none" (no la nombra).
+
+    Solo en las factuales, que es donde el test set reparte a propósito las tres formas
+    (las de capítulo o escena siempre nombran la obra). En el resto, None."""
+    if str(registro.get("type", "")).startswith("factual"):
+        return registro.get("q_variant") or None
+    return None
 
 
 def fuente_de_unidad(unit_id: str) -> str:
@@ -56,11 +66,11 @@ def leer_testset(ruta: Path, split: str) -> list[dict]:
     return [r for r in registros if r.get("split", "dev") == split]
 
 
-def unidades_de_chunks(config_embeddings: dict) -> dict[str, set[str]]:
+def unidades_de_chunks(config_recuperacion: dict) -> dict[str, set[str]]:
     """{chunk_id: {unit_id, ...}} de todos los chunks (libro y guion)."""
     mapa = {}
-    for fuente in config_embeddings.get("sources", ["book", "script"]):
-        for chunk in chunks_por_source(config_embeddings, fuente):
+    for fuente in config_recuperacion.get("sources", ["book", "script"]):
+        for chunk in chunks_por_source(config_recuperacion, fuente):
             mapa[chunk["chunk_id"]] = set(chunk["unit_ids"])
     return mapa
 
@@ -85,6 +95,7 @@ def evaluar_ranking(
         rr            1 / primer_rango (0 si ninguna)
         hit[k]        1 si alguna unidad aparece en los k primeros de su fuente
         recall[k]     fracción de unidades de evidencia que aparecen en los k primeros
+        ndcg[k]       nDCG@k (ver ndcg), en cada fuente con evidencia y luego la media
     """
     rangos: dict[str, int | None] = {}
     for unidad in gold:
@@ -97,18 +108,90 @@ def evaluar_ranking(
 
     encontrados = [r for r in rangos.values() if r is not None]
     primer = min(encontrados) if encontrados else None
+    # nDCG: un ranking por fuente, así que se calcula en cada una y se hace la media.
+    por_fuente: dict[str, list[int | None]] = {}
+    for unidad, puesto in rangos.items():
+        por_fuente.setdefault(fuente_de_unidad(unidad), []).append(puesto)
     return {
         "rango_unidad": rangos,
         "primer_rango": primer,
         "rr": 1.0 / primer if primer else 0.0,
         "hit": {k: int(any(r <= k for r in encontrados)) for k in ks},
         "recall": {k: sum(r <= k for r in encontrados) / len(gold) for k in ks},
+        "ndcg": {k: media([ndcg(puestos, k) for puestos in por_fuente.values()]) for k in ks},
     }
+
+
+def ndcg(puestos: list[int | None], k: int) -> float:
+    """nDCG@k (relevancia binaria) de las unidades de evidencia de UNA fuente. Si varias
+    están en el mismo chunk, ocupan posiciones seguidas (dos en el chunk 2: posiciones 2 y 3),
+    como en el ideal, así que nunca pasa de 1."""
+    posiciones: list[int] = []
+    for puesto in sorted(p for p in puestos if p is not None):
+        posiciones.append(max(puesto, posiciones[-1] + 1) if posiciones else puesto)
+    dcg = sum(1 / math.log2(pos + 1) for pos in posiciones if pos <= k)
+    ideal = sum(1 / math.log2(i + 1) for i in range(1, min(len(puestos), k) + 1))
+    return dcg / ideal if ideal else 0.0
+
+
+def agregar(filas: list[dict], ks: tuple[int, ...]) -> dict:
+    """Medias de MRR, Hit@k, Recall@k y nDCG@k de un grupo de preguntas.
+
+    Cada fila tiene "rr", "hit", "recall" y "ndcg" (con las claves de k en texto: "1",
+    "8"...), como las que devuelve evaluar_ranking() una vez guardadas."""
+    return {
+        "n": len(filas),
+        "MRR": media([f["rr"] for f in filas]),
+        **{f"Hit@{k}": media([f["hit"][str(k)] for f in filas]) for k in ks},
+        **{f"Recall@{k}": media([f["recall"][str(k)] for f in filas]) for k in ks},
+        **{f"nDCG@{k}": media([f["ndcg"][str(k)] for f in filas]) for k in ks},
+    }
+
+
+# Palabras que no cuentan como "fuga" de la respuesta en una reformulación.
+STOPWORDS_FUGA = {
+    "what", "which", "who", "whom", "does", "that", "this", "with", "from", "have", "were",
+    "they", "their", "there", "about", "when", "where", "into", "than", "then", "also",
+}
+
+
+def posible_fuga(pregunta: str, reformulada: str, referencia: str | None) -> bool:
+    """Heurística: ¿la reformulación tiene palabras de la respuesta de referencia que la
+    pregunta original no tenía? Indica que el LLM pudo "contestar" dentro de la consulta con
+    lo que sabe de la saga: entonces la mejora de la búsqueda no viene solo de reescribir.
+    Solo mira palabras de 4+ letras. Es una pista, no una prueba."""
+    if not referencia or not reformulada:
+        return False
+    en_pregunta = set(normalizar_tokens(pregunta))
+    palabras_respuesta = {
+        t for t in normalizar_tokens(referencia)
+        if len(t) >= 4 and t not in STOPWORDS_FUGA and t not in en_pregunta
+    }
+    return bool(palabras_respuesta & set(normalizar_tokens(reformulada)))
 
 
 # =============================================================================
 # ESTADÍSTICA PAREADA (lógica pura)
 # =============================================================================
+
+def prueba_aleatorizacion(diferencias: list[float], repeticiones: int, semilla: int) -> float:
+    """p bilateral de la prueba de aleatorización pareada: si las dos ejecuciones fueran
+    iguales, el signo de cada diferencia sería suerte; se cambian al azar y se cuenta en
+    cuántas repeticiones la media queda tan lejos del 0 como la de verdad."""
+    rng = np.random.default_rng(semilla)
+    datos = np.asarray(diferencias, dtype=float)
+    signos = rng.choice((-1.0, 1.0), size=(repeticiones, len(datos)))
+    extremas = int((np.abs((signos * datos).mean(axis=1)) >= abs(datos.mean()) - 1e-12).sum())
+    return (extremas + 1) / (repeticiones + 1)
+
+
+def bootstrap_ic(diferencias: list[float], repeticiones: int, semilla: int) -> tuple[float, float]:
+    """IC 95 % de la media de las diferencias (bootstrap pareado, percentiles)."""
+    rng = np.random.default_rng(semilla)
+    datos = np.asarray(diferencias, dtype=float)
+    medias = rng.choice(datos, size=(repeticiones, len(datos)), replace=True).mean(axis=1)
+    return float(np.percentile(medias, 2.5)), float(np.percentile(medias, 97.5))
+
 
 def prueba_signos(mejoran: int, empeoran: int) -> float | None:
     """p-valor bilateral exacto de la prueba de los signos (los empates no cuentan).
@@ -120,23 +203,12 @@ def prueba_signos(mejoran: int, empeoran: int) -> float | None:
     return min(1.0, 2 * cola)
 
 
-def bootstrap_ic(diferencias: list[float], remuestreos: int, semilla: int) -> tuple[float, float] | None:
-    """Intervalo de confianza al 95 % de la media de las diferencias (percentiles).
-    Con la semilla fija da siempre el mismo resultado."""
-    if len(diferencias) < 2:
-        return None
-    rng = np.random.default_rng(semilla)
-    datos = np.asarray(diferencias, dtype=float)
-    medias = rng.choice(datos, size=(remuestreos, len(datos)), replace=True).mean(axis=1)
-    return float(np.percentile(medias, 2.5)), float(np.percentile(medias, 97.5))
-
-
 def comparar_pareado(base: list[float], brazo: list[float], remuestreos: int, semilla: int) -> dict:
-    """Compara dos listas de valores de las MISMAS preguntas, en el mismo orden."""
+    """Compara dos listas de valores de las MISMAS preguntas, en el mismo orden (lo usa juez.py comparar)."""
     diferencias = [b - a for a, b in zip(base, brazo)]
     mejoran = sum(d > 1e-12 for d in diferencias)
     empeoran = sum(d < -1e-12 for d in diferencias)
-    ic = bootstrap_ic(diferencias, remuestreos, semilla)
+    ic = bootstrap_ic(diferencias, remuestreos, semilla) if len(diferencias) >= 2 else None
     return {
         "n": len(diferencias),
         "media_base": float(np.mean(base)) if base else None,

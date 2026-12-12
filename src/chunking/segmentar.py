@@ -20,35 +20,18 @@
 
 Es solo logica: recibe las unidades y devuelve chunks, sin leer ni escribir archivos (eso lo hace trocear.py)
 
-Los tamaños se miden con un contador de tokens que se pasa como función 'contar(texto)'.
-Por defecto es una estimación (palabras x 1,5), cuando se
-decida el modelo de embeddings se puede sustituir por su tokenizador real.
+Los tamaños se miden con un contador de tokens que se pasa como función 'contar(texto)':
+trocear.py le pasa el tokenizador real del modelo denso.
 """
 
-import math
 import re
 from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Callable
 
-# Un Contador es cualquier función que recibe un texto (str) y devuelve cuántos tokens tiene (int). 
-# Así el resto del código no depende de CÓMO se cuenta (palabras x 1,5 o tokenizador real del modelo de embeddings sin tocar el resto del codigo)
+# Un Contador es cualquier función que recibe un texto (str) y devuelve cuántos tokens tiene (int).
+# Así este archivo no depende de CÓMO se cuenta (lo decide trocear.py).
 Contador = Callable[[str], int]
-
-# CONTADOR DE TOKENS
-
-def crear_contador(tokens_por_palabra: float = 1.5) -> Contador:
-    """Contador aproximado de tokens: num de palabras x tokens_por_palabra, redondeado hacia arriba"""
-
-    # Función fábrica
-    # crear_contador devuelve otra función (contar) que para que recuerde el valor de tokens_por_palabra con el que se creó
-    def contar(texto: str) -> int:
-        # separamosp por espacios, ese es el num de palabras
-        # ceil redondea hacia arriba para no quedarnos cortos
-        return math.ceil(len(texto.split()) * tokens_por_palabra)
-
-    return contar
-
 
 # PARTIR TEXTO QUE NO CABE
 

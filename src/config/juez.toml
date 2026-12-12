@@ -1,7 +1,7 @@
 # Configuración del juez LLM (src/evaluacion/juez.py).
 # El juez evalúa respuestas YA generadas: correctitud (frente a la referencia) y fidelidad
 # (frente a los fragmentos recuperados). Usa el mismo cliente de Ollama y la misma caché que
-# el generador (generacion/llm.py).
+# el generador (comun/llm.py).
 
 [llm]
 # Siempre 0: queremos el veredicto más estable posible.

@@ -18,12 +18,21 @@ import statistics
 import sys
 from collections.abc import Callable
 
-from chunking.segmentar import crear_contador, trocear_guion, trocear_libro
+from transformers import AutoTokenizer
+
+from chunking.segmentar import Contador, trocear_guion, trocear_libro
 from comun.archivos import cargar_toml, escribir_jsonl, leer_jsonl, ruta
 
 
+def crear_contador(modelo: str) -> Contador:
+    """contar(texto): tokens del texto según el tokenizador real del modelo denso, sin los dos
+    tokens especiales ([CLS] y [SEP]) que el modelo añade al leerlo."""
+    tokenizador = AutoTokenizer.from_pretrained(modelo)
+    return lambda texto: len(tokenizador.encode(texto, add_special_tokens=False, verbose=False))
+
+
 def _tamanos(chunks: list[dict]) -> dict:
-    """Resumen de tamaños (en tokens estimados) de una lista de chunks."""
+    """Resumen de tamaños (en tokens) de una lista de chunks."""
     # Cogemos el num de tokens de cada chunk y los ordenamos de menor a mayor
     # (Hace falta ordenar para poder sacar el mínimo, el máximo y el percentil 90.)
     n = sorted(c["meta"]["n_tokens"] for c in chunks)
@@ -109,10 +118,9 @@ def _anteponer_cabeceras(chunks: list[dict], titulo: str, contar: Callable[[str]
 
 # TROCEAR UN TÍTULO (la función que hace todo el trabajo)
 def trocear_titulo(config: dict, titulo: str) -> None:
-    # Contador de tokens
-    # Fabrica una función contar(texto) que estima los tokens como
-    # num de palabras x tokens_por_palabra (1,5 según la configuración)
-    contar = crear_contador(config["tokens"]["tokens_por_palabra"])
+    # Contador de tokens: el tokenizador real del modelo denso, para que "300 tokens" sean
+    # 300 tokens de verdad para el modelo que lee los chunks
+    contar = crear_contador(config["tokens"]["modelo"])
     
     # Parámetros de troceado. Cada sección del .toml es un diccionario:
     # libro  -> objetivo, maximo, solape, minimo
@@ -179,7 +187,7 @@ def trocear_titulo(config: dict, titulo: str) -> None:
             else f", {e['capitulos']} capítulos"
         )
         print(
-            f"{titulo}/{fuente}: {e['chunks']} chunks{extra}; tokens (est.) "
+            f"{titulo}/{fuente}: {e['chunks']} chunks{extra}; tokens "
             f"min {t['min']}, mediana {t['mediana']}, media {t['media']}, p90 {t['p90']}, max {t['max']}; "
             f"{e['chunks_con_solape']} con solape"
         )

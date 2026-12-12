@@ -153,24 +153,28 @@ class TestPromptConclusion(unittest.TestCase):
             "Question: What does Hagrid give Harry?\n"
             "BOOK answer: A cake [hp1:book:ch04:c003].\n"
             "SCRIPT answer: An owl [hp1:script:sc057:c001].\n\n"
+            "Remember: answer only what the question asks, compare the book and the film only "
+            "if the question asks for a comparison, and keep the citations in square brackets "
+            "after each fact.\n\n"
             "Answer:",
         )
         self.assertNotIn("passages ===", usuario)
 
     def test_pide_comparar_primero_lo_comun_y_luego_las_diferencias(self):
         sistema = construir_prompt_conclusion("q", "a", "b").sistema
-        self.assertIn("first what both answers have in common, then how they differ", sistema)
-        self.assertIn("In both the book and the script", sistema)  # el ejemplo 1
+        self.assertIn("Only if the question explicitly compares the book and the film", sistema)
+        self.assertIn('first say what both have in common, starting with "In both"', sistema)
+        self.assertIn("Answer: In both, Anna gives Tom a scarf", sistema)  # el ejemplo 3
         self.assertNotIn("In the book:", sistema)  # ya no es una línea por fuente
 
     def test_reglas_de_no_aparece_y_de_abstencion(self):
         sistema = construir_prompt_conclusion("q", "a", "b").sistema
         for frase in (
-            "say that the other answer does not mention it",  # regla 4
-            f'If one answer is "{FRASE_ABSTENCION}"',  # regla 5
-            f'If both answers are "{FRASE_ABSTENCION}", reply exactly',  # regla 6
-            "Answer: Only the book answers:",  # ejemplo 2
-            f"Answer: {FRASE_ABSTENCION}",  # ejemplo 3
+            f'If one answer is "{FRASE_ABSTENCION}"',  # regla 4
+            "say that only that source answers",  # regla 4
+            "Never say that the book or the script does not contain something",  # regla 4
+            f'If both answers are "{FRASE_ABSTENCION}", or the question asks only about a source',  # regla 5
+            f"Answer: {FRASE_ABSTENCION}",  # ejemplo 4
         ):
             with self.subTest(frase=frase):
                 self.assertIn(frase, sistema)
