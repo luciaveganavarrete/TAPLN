@@ -265,7 +265,7 @@ def leer_opciones() -> argparse.Namespace:
     parser.add_argument("--modo", required=True, choices=MODOS, help="Búsqueda base (A1)")
     parser.add_argument("--salida", required=True, help="Carpeta de resultados, p. ej. resultados/a1_hibrido")
     parser.add_argument("--config", default=CONFIG_POR_DEFECTO, help="Configuración de la búsqueda (otro toml para A2)")
-    parser.add_argument("--k", type=int, default=8, help="k principal: chunks de cada fuente que recibe el LLM")
+    parser.add_argument("--k", type=int, default=10, help="k principal: chunks de cada fuente que recibe el LLM")
     parser.add_argument("--candidatos-por-ranking", type=int, default=CANDIDATOS_POR_RANKING,
                         help="Chunks que aporta cada ranking (BM25, denso) antes de fusionar")
     parser.add_argument("--filtros", action="store_true", help="Añade los filtros de título, capítulo y escena (A3)")
