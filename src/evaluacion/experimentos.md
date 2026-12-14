@@ -35,7 +35,7 @@ Orden de la evaluación: **fase A** (búsqueda), **fase B** (generación) y **fa
 | **Recall@k** | ¿Qué fracción de los pasajes correctos sale entre los k primeros? |
 | **MRR** | ¿En qué puesto sale el primero? (1/puesto; 0 si no sale) |
 
-k = 10 (provisional hasta B0) es el número de chunks de cada fuente que recibe el LLM; también se mide k = 1, 2, 3, 4, 5, 6, 8, 12, 15 y 20 para dibujar la curva de Recall@k. La métrica principal es **Recall@10**.
+k = 8 es el número de chunks de cada fuente que recibe el LLM; también se mide k = 1, 2, 3, 4, 5, 6, 10, 12, 15 y 20 para dibujar la curva de Recall@k. La métrica principal es **Recall@8**.
 
 **Reglas para decidir**
 - **Las piezas se añaden, no se quitan.** Se parte de la búsqueda sola y cada experimento añade **una** pieza a lo mejor del anterior.
@@ -91,10 +91,10 @@ k = 10 (provisional hasta B0) es el número de chunks de cada fuente que recibe 
 
 | Paso | Qué se prueba | Se compara con | Qué se decide |
 |---|---|---|---|
-| **A1** | `bm25`, `denso`, `hibrido` (chunks de 300, k = 10) | entre ellos | el modo (por defecto, híbrido) |
+| **A1** | `bm25`, `denso`, `hibrido` (chunks de 300, k = 8) | entre ellos | el modo (por defecto, híbrido) |
 | A1 (comprobación) | el ganador con 100 candidatos por ranking en vez de 30 | el ganador con 30 | si 30 bastan |
 | A1b (si hace falta) | híbrido con peso 2 al buscador bueno | `a1_hibrido` | los pesos del RRF; solo si un buscador casi iguala al híbrido y el otro es mucho peor |
-| **A2** | chunks de 200, 300 y 400 tokens con k = 15, 10 y 8 (**mismo texto por fuente**, unos 3.300 tokens reales) | el de 300 | el tamaño de chunk; si empatan, 300 |
+| **A2** | chunks de 200, 300 y 400 tokens con k = 12, 8 y 6 (**mismo texto por fuente**, unos 2.400 tokens) | el de 300 | el tamaño de chunk; si empatan, 300 |
 | **A3** | + filtros | ganador de A2 | filtros sí o no |
 | **A4** | + rerank (30 candidatos, peso 1 y 1000) | ganador de A3 | rerank sí o no, y con qué peso |
 | **A5** | + reformulación (conservadora y expandida) | ganador de A4 | reformulación sí o no, y cuál |
@@ -109,9 +109,11 @@ Sigue la misma regla: se cambia una cosa cada vez, sobre lo mejor del paso anter
 
 | Paso | Qué se prueba | Qué se decide |
 |---|---|---|
-| **B0** | `por_source` (k) con los candidatos que deje la curva (por ejemplo, 8 y 10), con `una_llamada` y `qwen2.5:14b` | el menor k que no pierda calidad (se parte de 10) |
+| **B0** | `por_source` (k) con los candidatos que deje la curva (8 y 10), con `una_llamada` y `qwen2.5:14b` | el menor k que no pierda calidad (se parte de 8) |
 | **B1** | `una_llamada` frente a `por_fuente` (modelo actual) | la estrategia; se miran sobre todo las comparativas y que `por_fuente` no empeore las de una sola fuente |
 | **B2** | el modelo actual frente a otro de distinto tamaño de la misma familia (Qwen2.5), con la estrategia ganadora | si el tamaño del modelo cambia la calidad |
+
+En la fase A, el codo de la curva con la configuración final cae en 8 (a partir de ahí cada paso sube el Recall menos de 2 puntos). Los experimentos de A1 a A5 también se ejecutaron con k = 10 como k principal (A2 con 15, 10 y 8) y las decisiones salieron iguales; esa rama está en `alternativas/k10/`. En las pruebas sueltas de generación k = 10 respondió mejor que k = 8, así que lo comprobamos en B0.
 
 **B0: `por_source` (cuántos chunks recibe el LLM de cada fuente).** Aquí la curva se queda corta: el Recall solo puede subir al pasar más chunks, así que no mide el motivo para no subir k, que es que cada chunk de más alarga el prompt y mete ruido al LLM. Por eso son dos pasos:
 1. **Candidatos con la curva (fase A):** se prefiere el k más pequeño a partir del cual pasar más chunks sube el Recall menos de unos 2 puntos, y se toma ese k y sus vecinos.
