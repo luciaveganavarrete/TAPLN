@@ -193,6 +193,35 @@ def bootstrap_ic(diferencias: list[float], repeticiones: int, semilla: int) -> t
     return float(np.percentile(medias, 2.5)), float(np.percentile(medias, 97.5))
 
 
+def prueba_signos(mejoran: int, empeoran: int) -> float | None:
+    """p-valor bilateral exacto de la prueba de los signos (los empates no cuentan).
+    None si no hay ninguna pregunta con diferencia."""
+    n = mejoran + empeoran
+    if n == 0:
+        return None
+    cola = sum(math.comb(n, i) for i in range(min(mejoran, empeoran) + 1)) / 2**n
+    return min(1.0, 2 * cola)
+
+
+def comparar_pareado(base: list[float], brazo: list[float], remuestreos: int, semilla: int) -> dict:
+    """Compara dos listas de valores de las MISMAS preguntas, en el mismo orden (lo usa juez.py comparar)."""
+    diferencias = [b - a for a, b in zip(base, brazo)]
+    mejoran = sum(d > 1e-12 for d in diferencias)
+    empeoran = sum(d < -1e-12 for d in diferencias)
+    ic = bootstrap_ic(diferencias, remuestreos, semilla) if len(diferencias) >= 2 else None
+    return {
+        "n": len(diferencias),
+        "media_base": float(np.mean(base)) if base else None,
+        "media_brazo": float(np.mean(brazo)) if brazo else None,
+        "diferencia": float(np.mean(diferencias)) if diferencias else None,
+        "ic95": list(ic) if ic else None,
+        "mejoran": int(mejoran),
+        "empeoran": int(empeoran),
+        "empatan": len(diferencias) - int(mejoran) - int(empeoran),
+        "p_signos": prueba_signos(int(mejoran), int(empeoran)),
+    }
+
+
 # =============================================================================
 # MÉTRICAS DE RESPUESTA (lógica pura)
 # =============================================================================
