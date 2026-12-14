@@ -146,7 +146,7 @@ def diferencias(comparaciones: list[Path], salida: Path) -> None:
         if not ruta.exists():
             sys.exit(f"No existe {ruta} (¿has ejecutado comparar.py?)")
         base = ruta.stem.removeprefix("comparacion_con_")
-        nombre = f"{base} -> {ruta.parent.name}"
+        nombre = f"{ruta.parent.name} frente a {base}"  # nueva frente a base
         for fila in leer_csv(ruta):
             if fila["grupo"] == "total":
                 filas.append({"comparacion": nombre, **{c: numero(v) for c, v in fila.items() if c != "grupo"}})
@@ -164,10 +164,13 @@ def diferencias(comparaciones: list[Path], salida: Path) -> None:
                 eje.plot([f["ic95_inf"], f["ic95_sup"]], [y, y], color="tab:blue")
             eje.plot(f["diferencia"], y, "o", color="tab:blue")
         eje.axvline(0, color="grey", linestyle="--")
-        eje.set_title(f"{metrica} (nueva − base)")
+        eje.set_title(f"{metrica}: nueva menos base")
+        eje.set_xlabel("izquierda: peor que la base | derecha: mejor")
         eje.grid(axis="x", alpha=0.3)
     ejes[0].set_yticks(range(len(nombres)), nombres)
     ejes[0].invert_yaxis()  # la primera comparación arriba
+    figura.suptitle("Cada punto es una resta: la métrica de la configuración nueva menos la de la base. "
+                    "A la derecha del 0 la nueva mejora; a la izquierda, empeora.")
     guardar_figura(figura, salida / "diferencias.png")
 
 
