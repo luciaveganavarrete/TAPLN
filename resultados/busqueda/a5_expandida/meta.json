@@ -1,5 +1,5 @@
 {
-  "fecha_utc": "2026-12-14T11:30:33+00:00",
+  "fecha_utc": "2026-12-14T20:48:09+00:00",
   "comando": "src/evaluacion/evaluar_recuperacion.py --modo hibrido --config src/config/recuperacion.toml --k 8 --filtros --reformular --variante expandida --salida resultados/busqueda/a5_expandida",
   "testset": "evaluacion/testset/testset.jsonl",
   "testset_sha256": "eb566169811d82f49e23f633f754ebedbb308bf460fd1ec0a888244e6377ce64",
@@ -32,12 +32,12 @@
     "candidatos_por_ranking": 50
   },
   "preguntas_con_filtro": 63,
-  "segundos_por_pregunta": 1.845,
+  "segundos_por_pregunta": 1.116,
   "reformulacion": {
     "preguntas": 150,
     "fallbacks": 0,
     "sin_cambios": 7,
-    "palabras_media": 20.626666666666665,
+    "palabras_media": 20.566666666666666,
     "posible_fuga": 25
   },
   "config_recuperacion": {

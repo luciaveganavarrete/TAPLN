@@ -1,58 +1,58 @@
 | comparacion | metrica | n | base | nueva | diferencia | mejoran | empeoran | empatan |
 |---|---|---|---|---|---|---|---|---|
-| a1_hibrido -> a1_bm25 | MRR | 132 | 0.703 | 0.620 | -0.083 | 14 | 44 | 74 |
-| a1_hibrido -> a1_bm25 | Hit@k | 132 | 0.879 | 0.826 | -0.053 | 2 | 9 | 121 |
-| a1_hibrido -> a1_bm25 | Recall@k | 132 | 0.769 | 0.711 | -0.058 | 6 | 20 | 106 |
-| a1_hibrido -> a1_bm25 | nDCG@k | 132 | 0.644 | 0.571 | -0.073 | 20 | 52 | 60 |
-| a1_hibrido -> a1_denso | MRR | 132 | 0.703 | 0.605 | -0.097 | 15 | 50 | 67 |
-| a1_hibrido -> a1_denso | Hit@k | 132 | 0.879 | 0.841 | -0.038 | 3 | 8 | 121 |
-| a1_hibrido -> a1_denso | Recall@k | 132 | 0.769 | 0.721 | -0.048 | 5 | 18 | 109 |
-| a1_hibrido -> a1_denso | nDCG@k | 132 | 0.644 | 0.562 | -0.082 | 18 | 64 | 50 |
-| a1_hibrido -> a1b_peso2_denso | MRR | 132 | 0.703 | 0.666 | -0.036 | 16 | 25 | 91 |
-| a1_hibrido -> a1b_peso2_denso | Hit@k | 132 | 0.879 | 0.864 | -0.015 | 1 | 3 | 128 |
-| a1_hibrido -> a1b_peso2_denso | Recall@k | 132 | 0.769 | 0.761 | -0.008 | 2 | 5 | 125 |
-| a1_hibrido -> a1b_peso2_denso | nDCG@k | 132 | 0.644 | 0.624 | -0.021 | 17 | 33 | 82 |
-| a1_hibrido -> a2_200 | MRR | 132 | 0.703 | 0.659 | -0.044 | 21 | 30 | 81 |
-| a1_hibrido -> a2_200 | Hit@k | 132 | 0.879 | 0.894 | +0.015 | 4 | 2 | 126 |
-| a1_hibrido -> a2_200 | Recall@k | 132 | 0.769 | 0.767 | -0.002 | 15 | 15 | 102 |
-| a1_hibrido -> a2_200 | nDCG@k | 132 | 0.644 | 0.618 | -0.026 | 32 | 42 | 58 |
-| a1_hibrido -> a2_400 | MRR | 132 | 0.703 | 0.688 | -0.014 | 25 | 24 | 83 |
-| a1_hibrido -> a2_400 | Hit@k | 132 | 0.879 | 0.902 | +0.023 | 6 | 3 | 123 |
-| a1_hibrido -> a2_400 | Recall@k | 132 | 0.769 | 0.775 | +0.007 | 12 | 12 | 108 |
-| a1_hibrido -> a2_400 | nDCG@k | 132 | 0.644 | 0.642 | -0.002 | 30 | 39 | 63 |
-| a3_filtros -> a4_rerank_peso1 | MRR | 132 | 0.758 | 0.751 | -0.007 | 17 | 13 | 102 |
-| a3_filtros -> a4_rerank_peso1 | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 0 | 0 | 132 |
-| a3_filtros -> a4_rerank_peso1 | Recall@k | 132 | 0.811 | 0.815 | +0.004 | 4 | 3 | 125 |
-| a3_filtros -> a4_rerank_peso1 | nDCG@k | 132 | 0.700 | 0.707 | +0.007 | 28 | 19 | 85 |
-| a3_filtros -> a4_rerank_peso1000 | MRR | 132 | 0.758 | 0.699 | -0.059 | 19 | 29 | 84 |
-| a3_filtros -> a4_rerank_peso1000 | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 2 | 2 | 128 |
-| a3_filtros -> a4_rerank_peso1000 | Recall@k | 132 | 0.811 | 0.786 | -0.025 | 9 | 15 | 108 |
-| a3_filtros -> a4_rerank_peso1000 | nDCG@k | 132 | 0.700 | 0.659 | -0.041 | 27 | 44 | 61 |
-| a4_rerank_peso1 -> a4_rerank_peso1000 | MRR | 132 | 0.751 | 0.699 | -0.051 | 12 | 31 | 89 |
-| a4_rerank_peso1 -> a4_rerank_peso1000 | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 2 | 2 | 128 |
-| a4_rerank_peso1 -> a4_rerank_peso1000 | Recall@k | 132 | 0.815 | 0.786 | -0.029 | 7 | 15 | 110 |
-| a4_rerank_peso1 -> a4_rerank_peso1000 | nDCG@k | 132 | 0.707 | 0.659 | -0.048 | 17 | 45 | 70 |
-| a3_filtros -> a4b_bge_reranker | MRR | 132 | 0.758 | 0.777 | +0.019 | 19 | 11 | 102 |
-| a3_filtros -> a4b_bge_reranker | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 1 | 1 | 130 |
-| a3_filtros -> a4b_bge_reranker | Recall@k | 132 | 0.811 | 0.816 | +0.005 | 6 | 4 | 122 |
-| a3_filtros -> a4b_bge_reranker | nDCG@k | 132 | 0.700 | 0.722 | +0.022 | 29 | 17 | 86 |
-| a4_rerank_peso1 -> a4b_bge_reranker | MRR | 132 | 0.751 | 0.777 | +0.026 | 19 | 10 | 103 |
-| a4_rerank_peso1 -> a4b_bge_reranker | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 1 | 1 | 130 |
-| a4_rerank_peso1 -> a4b_bge_reranker | Recall@k | 132 | 0.815 | 0.816 | +0.001 | 4 | 3 | 125 |
-| a4_rerank_peso1 -> a4b_bge_reranker | nDCG@k | 132 | 0.707 | 0.722 | +0.015 | 22 | 22 | 88 |
-| a3_filtros -> a5_conservadora | MRR | 132 | 0.758 | 0.759 | +0.001 | 3 | 2 | 127 |
-| a3_filtros -> a5_conservadora | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 0 | 0 | 132 |
-| a3_filtros -> a5_conservadora | Recall@k | 132 | 0.811 | 0.811 | +0.000 | 0 | 0 | 132 |
-| a3_filtros -> a5_conservadora | nDCG@k | 132 | 0.700 | 0.702 | +0.003 | 4 | 1 | 127 |
-| a3_filtros -> a5_expandida | MRR | 132 | 0.758 | 0.743 | -0.015 | 14 | 24 | 94 |
-| a3_filtros -> a5_expandida | Hit@k | 132 | 0.902 | 0.894 | -0.008 | 4 | 5 | 123 |
-| a3_filtros -> a5_expandida | Recall@k | 132 | 0.811 | 0.798 | -0.013 | 6 | 11 | 115 |
-| a3_filtros -> a5_expandida | nDCG@k | 132 | 0.700 | 0.683 | -0.016 | 21 | 38 | 73 |
-| a3_filtros -> a5_expandida_concatenar | MRR | 132 | 0.758 | 0.742 | -0.016 | 14 | 25 | 93 |
-| a3_filtros -> a5_expandida_concatenar | Hit@k | 132 | 0.902 | 0.894 | -0.008 | 3 | 4 | 125 |
-| a3_filtros -> a5_expandida_concatenar | Recall@k | 132 | 0.811 | 0.798 | -0.013 | 6 | 12 | 114 |
-| a3_filtros -> a5_expandida_concatenar | nDCG@k | 132 | 0.700 | 0.686 | -0.014 | 18 | 40 | 74 |
-| a1_hibrido -> a3_filtros | MRR | 132 | 0.703 | 0.758 | +0.055 | 22 | 5 | 105 |
-| a1_hibrido -> a3_filtros | Hit@k | 132 | 0.879 | 0.902 | +0.023 | 5 | 2 | 125 |
-| a1_hibrido -> a3_filtros | Recall@k | 132 | 0.769 | 0.811 | +0.042 | 11 | 2 | 119 |
-| a1_hibrido -> a3_filtros | nDCG@k | 132 | 0.644 | 0.700 | +0.055 | 24 | 4 | 104 |
+| a1_bm25 frente a a1_hibrido | MRR | 132 | 0.703 | 0.620 | -0.083 | 14 | 44 | 74 |
+| a1_bm25 frente a a1_hibrido | Hit@k | 132 | 0.879 | 0.826 | -0.053 | 2 | 9 | 121 |
+| a1_bm25 frente a a1_hibrido | Recall@k | 132 | 0.769 | 0.711 | -0.058 | 6 | 20 | 106 |
+| a1_bm25 frente a a1_hibrido | nDCG@k | 132 | 0.644 | 0.571 | -0.073 | 20 | 52 | 60 |
+| a1_denso frente a a1_hibrido | MRR | 132 | 0.703 | 0.605 | -0.097 | 15 | 50 | 67 |
+| a1_denso frente a a1_hibrido | Hit@k | 132 | 0.879 | 0.841 | -0.038 | 3 | 8 | 121 |
+| a1_denso frente a a1_hibrido | Recall@k | 132 | 0.769 | 0.721 | -0.048 | 5 | 18 | 109 |
+| a1_denso frente a a1_hibrido | nDCG@k | 132 | 0.644 | 0.562 | -0.082 | 18 | 64 | 50 |
+| a1b_peso2_denso frente a a1_hibrido | MRR | 132 | 0.703 | 0.666 | -0.036 | 16 | 25 | 91 |
+| a1b_peso2_denso frente a a1_hibrido | Hit@k | 132 | 0.879 | 0.864 | -0.015 | 1 | 3 | 128 |
+| a1b_peso2_denso frente a a1_hibrido | Recall@k | 132 | 0.769 | 0.761 | -0.008 | 2 | 5 | 125 |
+| a1b_peso2_denso frente a a1_hibrido | nDCG@k | 132 | 0.644 | 0.624 | -0.021 | 17 | 33 | 82 |
+| a2_200 frente a a1_hibrido | MRR | 132 | 0.703 | 0.659 | -0.044 | 21 | 30 | 81 |
+| a2_200 frente a a1_hibrido | Hit@k | 132 | 0.879 | 0.894 | +0.015 | 4 | 2 | 126 |
+| a2_200 frente a a1_hibrido | Recall@k | 132 | 0.769 | 0.767 | -0.002 | 15 | 15 | 102 |
+| a2_200 frente a a1_hibrido | nDCG@k | 132 | 0.644 | 0.618 | -0.026 | 32 | 42 | 58 |
+| a2_400 frente a a1_hibrido | MRR | 132 | 0.703 | 0.688 | -0.014 | 25 | 24 | 83 |
+| a2_400 frente a a1_hibrido | Hit@k | 132 | 0.879 | 0.902 | +0.023 | 6 | 3 | 123 |
+| a2_400 frente a a1_hibrido | Recall@k | 132 | 0.769 | 0.775 | +0.007 | 12 | 12 | 108 |
+| a2_400 frente a a1_hibrido | nDCG@k | 132 | 0.644 | 0.642 | -0.002 | 30 | 39 | 63 |
+| a4_rerank_peso1 frente a a3_filtros | MRR | 132 | 0.758 | 0.751 | -0.007 | 17 | 13 | 102 |
+| a4_rerank_peso1 frente a a3_filtros | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 0 | 0 | 132 |
+| a4_rerank_peso1 frente a a3_filtros | Recall@k | 132 | 0.811 | 0.815 | +0.004 | 4 | 3 | 125 |
+| a4_rerank_peso1 frente a a3_filtros | nDCG@k | 132 | 0.700 | 0.707 | +0.007 | 28 | 19 | 85 |
+| a4_rerank_peso1000 frente a a3_filtros | MRR | 132 | 0.758 | 0.699 | -0.059 | 19 | 29 | 84 |
+| a4_rerank_peso1000 frente a a3_filtros | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 2 | 2 | 128 |
+| a4_rerank_peso1000 frente a a3_filtros | Recall@k | 132 | 0.811 | 0.786 | -0.025 | 9 | 15 | 108 |
+| a4_rerank_peso1000 frente a a3_filtros | nDCG@k | 132 | 0.700 | 0.659 | -0.041 | 27 | 44 | 61 |
+| a4_rerank_peso1000 frente a a4_rerank_peso1 | MRR | 132 | 0.751 | 0.699 | -0.051 | 12 | 31 | 89 |
+| a4_rerank_peso1000 frente a a4_rerank_peso1 | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 2 | 2 | 128 |
+| a4_rerank_peso1000 frente a a4_rerank_peso1 | Recall@k | 132 | 0.815 | 0.786 | -0.029 | 7 | 15 | 110 |
+| a4_rerank_peso1000 frente a a4_rerank_peso1 | nDCG@k | 132 | 0.707 | 0.659 | -0.048 | 17 | 45 | 70 |
+| a4b_bge_reranker frente a a3_filtros | MRR | 132 | 0.758 | 0.777 | +0.019 | 19 | 11 | 102 |
+| a4b_bge_reranker frente a a3_filtros | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 1 | 1 | 130 |
+| a4b_bge_reranker frente a a3_filtros | Recall@k | 132 | 0.811 | 0.816 | +0.005 | 6 | 4 | 122 |
+| a4b_bge_reranker frente a a3_filtros | nDCG@k | 132 | 0.700 | 0.722 | +0.022 | 29 | 17 | 86 |
+| a4b_bge_reranker frente a a4_rerank_peso1 | MRR | 132 | 0.751 | 0.777 | +0.026 | 19 | 10 | 103 |
+| a4b_bge_reranker frente a a4_rerank_peso1 | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 1 | 1 | 130 |
+| a4b_bge_reranker frente a a4_rerank_peso1 | Recall@k | 132 | 0.815 | 0.816 | +0.001 | 4 | 3 | 125 |
+| a4b_bge_reranker frente a a4_rerank_peso1 | nDCG@k | 132 | 0.707 | 0.722 | +0.015 | 22 | 22 | 88 |
+| a5_conservadora frente a a3_filtros | MRR | 132 | 0.758 | 0.759 | +0.001 | 3 | 2 | 127 |
+| a5_conservadora frente a a3_filtros | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 0 | 0 | 132 |
+| a5_conservadora frente a a3_filtros | Recall@k | 132 | 0.811 | 0.811 | +0.000 | 0 | 0 | 132 |
+| a5_conservadora frente a a3_filtros | nDCG@k | 132 | 0.700 | 0.702 | +0.003 | 4 | 1 | 127 |
+| a5_expandida frente a a3_filtros | MRR | 132 | 0.758 | 0.743 | -0.015 | 14 | 24 | 94 |
+| a5_expandida frente a a3_filtros | Hit@k | 132 | 0.902 | 0.902 | +0.000 | 4 | 4 | 124 |
+| a5_expandida frente a a3_filtros | Recall@k | 132 | 0.811 | 0.796 | -0.015 | 6 | 10 | 116 |
+| a5_expandida frente a a3_filtros | nDCG@k | 132 | 0.700 | 0.681 | -0.018 | 21 | 37 | 74 |
+| a5_expandida_concatenar frente a a3_filtros | MRR | 132 | 0.758 | 0.741 | -0.017 | 14 | 25 | 93 |
+| a5_expandida_concatenar frente a a3_filtros | Hit@k | 132 | 0.902 | 0.894 | -0.008 | 3 | 4 | 125 |
+| a5_expandida_concatenar frente a a3_filtros | Recall@k | 132 | 0.811 | 0.796 | -0.015 | 6 | 12 | 114 |
+| a5_expandida_concatenar frente a a3_filtros | nDCG@k | 132 | 0.700 | 0.682 | -0.018 | 18 | 39 | 75 |
+| a3_filtros frente a a1_hibrido | MRR | 132 | 0.703 | 0.758 | +0.055 | 22 | 5 | 105 |
+| a3_filtros frente a a1_hibrido | Hit@k | 132 | 0.879 | 0.902 | +0.023 | 5 | 2 | 125 |
+| a3_filtros frente a a1_hibrido | Recall@k | 132 | 0.769 | 0.811 | +0.042 | 11 | 2 | 119 |
+| a3_filtros frente a a1_hibrido | nDCG@k | 132 | 0.644 | 0.700 | +0.055 | 24 | 4 | 104 |
