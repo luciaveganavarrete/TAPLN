@@ -6,7 +6,8 @@ Para cada título de la configuración, lee datos/procesado/<titulo>_book.jsonl 
   - <titulo>_chunks_estadisticas.json: parámetros usados y tamaños, para comparar configuraciones
 
 Este archivo NO decide cómo se corta el texto: eso lo hace segmentar.py. Solo agrupa,
-reparte y antepone una cabecera estructural al libro; el guion ya empieza por la suya (B5-b).
+reparte y antepone una cabecera estructural (título y fuente) a cada chunk; en el guion se
+suma a la cabecera de la escena, que ya viene en el texto (B5-b).
 
 Uso, desde la raíz del proyecto:
     python -m chunking.trocear --config src/config/chunking.toml [--titulo hp1]
@@ -88,14 +89,23 @@ def _cabecera(titulo: str, source: str, contexto: str) -> str:
     return f"[{titulo.upper()} - {source.upper()} - {contexto}]"
 
 
+def _cabecera_guion(titulo: str) -> str:
+    """[HP1 - SCRIPT]: solo título y fuente. El lugar y el momento ya los trae la cabecera
+    de la escena, que va justo debajo dentro del texto del chunk."""
+    return f"[{titulo.upper()} - SCRIPT]"
+
+
 def _cabecera_estructural(chunk: dict, titulo: str) -> str:
     """Cabecera común para que el chunk se entienda sin leer los anteriores.
 
-    Ejemplo: [HP1 - BOOK - Chapter 4: The Keeper of the Keys]
+    Libro, por ejemplo: [HP1 - BOOK - Chapter 4: The Keeper of the Keys]
+    Guion: [HP1 - SCRIPT], seguida de la cabecera de la escena.
 
-    En el guion no se añade porque cada trozo ya empieza por la cabecera de la escena
-    (A4). Duplicarla gastaría tokens y un chunk largo superaría el límite de 512 del modelo.
+    En los dos casos sus tokens se descuentan del máximo antes de trocear (ver
+    trocear_titulo), de modo que añadirla después no hace pasar a ningún chunk de 450.
     """
+    if chunk["source"] == "script":
+        return _cabecera_guion(titulo)
     contexto = chunk["meta"].get("context", "").strip()
     if not contexto or chunk["text"].startswith(contexto):
         return ""
@@ -146,7 +156,9 @@ def trocear_titulo(config: dict, titulo: str) -> None:
     ) + trocear_guion(
         escenas,
         objetivo=guion["objetivo"],
-        maximo=guion["maximo"],
+        # La cabecera [HP1 - SCRIPT] (y su salto de línea) se antepone luego a cada chunk:
+        # se descuenta ya del máximo para que el chunk final no lo supere
+        maximo=guion["maximo"] - contar(_cabecera_guion(titulo) + "\n"),
         solape=guion["solape"],
         minimo=guion["minimo"],
         corte_en_accion=guion["corte_en_accion"], # preferencia por cortar antes de una acción
@@ -159,7 +171,7 @@ def trocear_titulo(config: dict, titulo: str) -> None:
     if len(ids) != len(set(ids)):  # no debería pasar: los ids salen de unit_ids únicos
         sys.exit(f"{titulo}: hay chunk_id repetidos")
 
-    # B5-b: el texto que se indexa lleva delante título, fuente y capítulo.
+    # B5-b: el texto que se indexa lleva delante título y fuente (y capítulo, en el libro).
     # Así el reranker entiende pronombres y referencias sin gastar ninguna llamada a un LLM.
     _anteponer_cabeceras(chunks, titulo, contar)
 
