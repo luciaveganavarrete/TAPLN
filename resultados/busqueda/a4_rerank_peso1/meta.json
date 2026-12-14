@@ -1,12 +1,12 @@
 {
-  "fecha_utc": "2026-12-09T16:10:16+00:00",
+  "fecha_utc": "2026-12-14T11:08:49+00:00",
   "comando": "src/evaluacion/evaluar_recuperacion.py --modo hibrido --config src/config/recuperacion.toml --k 8 --filtros --rerank --rerank-candidatos 30 --rerank-peso 1 --salida resultados/busqueda/a4_rerank_peso1",
   "testset": "evaluacion/testset/testset.jsonl",
-  "testset_sha256": "000277238a9c0a4a290c99c1e361e57efa74b59187af2cf34b03e003b3daae2a",
+  "testset_sha256": "eb566169811d82f49e23f633f754ebedbb308bf460fd1ec0a888244e6377ce64",
   "split": "dev",
-  "n_preguntas": 98,
-  "n_con_evidencia": 86,
-  "n_sin_evidencia": 12,
+  "n_preguntas": 150,
+  "n_con_evidencia": 132,
+  "n_sin_evidencia": 18,
   "k_principal": 8,
   "ks": [
     1,
@@ -31,8 +31,8 @@
     "reformulacion": null,
     "candidatos_por_ranking": 50
   },
-  "preguntas_con_filtro": 39,
-  "segundos_por_pregunta": 0.351,
+  "preguntas_con_filtro": 63,
+  "segundos_por_pregunta": 0.262,
   "reformulacion": null,
   "config_recuperacion": {
     "titulos": [

@@ -1,12 +1,12 @@
 {
-  "fecha_utc": "2026-12-09T15:53:44+00:00",
+  "fecha_utc": "2026-12-14T10:59:53+00:00",
   "comando": "src/evaluacion/evaluar_recuperacion.py --modo bm25 --salida resultados/busqueda/a1_bm25",
   "testset": "evaluacion/testset/testset.jsonl",
-  "testset_sha256": "000277238a9c0a4a290c99c1e361e57efa74b59187af2cf34b03e003b3daae2a",
+  "testset_sha256": "eb566169811d82f49e23f633f754ebedbb308bf460fd1ec0a888244e6377ce64",
   "split": "dev",
-  "n_preguntas": 98,
-  "n_con_evidencia": 86,
-  "n_sin_evidencia": 12,
+  "n_preguntas": 150,
+  "n_con_evidencia": 132,
+  "n_sin_evidencia": 18,
   "k_principal": 8,
   "ks": [
     1,
@@ -32,7 +32,7 @@
     "candidatos_por_ranking": 50
   },
   "preguntas_con_filtro": 0,
-  "segundos_por_pregunta": 0.003,
+  "segundos_por_pregunta": 0.007,
   "reformulacion": null,
   "config_recuperacion": {
     "titulos": [

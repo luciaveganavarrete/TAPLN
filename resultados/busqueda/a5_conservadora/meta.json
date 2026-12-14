@@ -1,12 +1,12 @@
 {
-  "fecha_utc": "2026-12-09T16:24:38+00:00",
+  "fecha_utc": "2026-12-14T11:25:39+00:00",
   "comando": "src/evaluacion/evaluar_recuperacion.py --modo hibrido --config src/config/recuperacion.toml --k 8 --filtros --reformular --variante conservadora --salida resultados/busqueda/a5_conservadora",
   "testset": "evaluacion/testset/testset.jsonl",
-  "testset_sha256": "000277238a9c0a4a290c99c1e361e57efa74b59187af2cf34b03e003b3daae2a",
+  "testset_sha256": "eb566169811d82f49e23f633f754ebedbb308bf460fd1ec0a888244e6377ce64",
   "split": "dev",
-  "n_preguntas": 98,
-  "n_con_evidencia": 86,
-  "n_sin_evidencia": 12,
+  "n_preguntas": 150,
+  "n_con_evidencia": 132,
+  "n_sin_evidencia": 18,
   "k_principal": 8,
   "ks": [
     1,
@@ -31,14 +31,14 @@
     "reformulacion": "conservadora, reemplazar",
     "candidatos_por_ranking": 50
   },
-  "preguntas_con_filtro": 39,
-  "segundos_por_pregunta": 0.028,
+  "preguntas_con_filtro": 63,
+  "segundos_por_pregunta": 1.539,
   "reformulacion": {
-    "preguntas": 98,
+    "preguntas": 150,
     "fallbacks": 0,
-    "sin_cambios": 85,
-    "palabras_media": 18.70408163265306,
-    "posible_fuga": 1
+    "sin_cambios": 128,
+    "palabras_media": 19.686666666666667,
+    "posible_fuga": 3
   },
   "config_recuperacion": {
     "titulos": [

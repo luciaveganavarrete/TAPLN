@@ -1,7 +1,7 @@
 | tipo | a1_hibrido | a3_filtros |
 |---|---|---|
-| comparativa | 0.741 | 0.741 |
-| factual-guion | 0.900 | 0.933 |
-| factual-libro | 0.611 | 0.611 |
-| perturbada | 0.524 | 0.524 |
-| referencia | 0.833 | 1.000 |
+| comparativa | 0.785 | 0.785 |
+| factual-guion | 0.910 | 0.962 |
+| factual-libro | 0.729 | 0.729 |
+| perturbada | 0.629 | 0.674 |
+| referencia | 0.786 | 1.000 |
