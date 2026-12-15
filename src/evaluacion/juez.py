@@ -14,7 +14,7 @@ SUBCOMANDOS (desde la raíz del proyecto; en Colab, `python` en vez de `uv run p
     muestrear  Elige N respuestas (por tipo) y deja los archivos para anotarlas sin ver al juez.
     juzgar     Pasa el juez a las respuestas (todas, o solo las de una muestra).
     acuerdo    Compara el juez con uno o más anotadores (acuerdo, kappa, desacuerdos).
-    comparar   Compara configuraciones con el juez (diferencia pareada, IC95, signos).
+    comparar   Compara configuraciones con el juez (diferencia pareada; IC95 y p solo en test).
 
     python src/evaluacion/juez.py responder --salida resultados/juez/respuestas_baseline.jsonl
     python src/evaluacion/juez.py muestrear --respuestas resultados/juez/respuestas_baseline.jsonl --salida resultados/juez/validacion
@@ -31,6 +31,7 @@ import argparse
 import copy
 import csv
 import json
+import math
 import random
 import re
 import sys
@@ -53,6 +54,21 @@ NO_RESPONDIBLE = "no-respondible"
 
 # Etiquetas de cada criterio; la positiva va primero.
 CRITERIOS = {"correctitud": ("correcta", "incorrecta"), "fidelidad": ("fiel", "no_fiel")}
+
+# Regla de decisión en dev (fijada antes de mirar los resultados de la fase B): un brazo solo cuenta
+# como mejora (o empeora) si el balance neto (mejoran - empeoran) es de al menos MARGEN_NETO preguntas
+# y además supera FACTOR_RUIDO veces la raíz de las preguntas que cambian de veredicto. Si los dos
+# brazos fueran iguales, el neto variaría por azar con una desviación típica igual a esa raíz.
+# Calibrado con la fase A: es la regla que da el mismo veredicto con k = 8 y con k = 10 en las 14
+# comparaciones (ver src/evaluacion/experimentos.md, sección 2).
+MARGEN_NETO = 5
+FACTOR_RUIDO = 1.5
+
+
+def umbral_neto(mejoran: int, empeoran: int, minimo: int = MARGEN_NETO) -> int:
+    """Balance neto mínimo (en valor absoluto) para leer una diferencia como mejora o empeora en dev:
+    al menos `minimo` y estrictamente más de FACTOR_RUIDO * raíz(mejoran + empeoran)."""
+    return max(minimo, math.floor(FACTOR_RUIDO * math.sqrt(mejoran + empeoran)) + 1)
 
 # =============================================================================
 # 1. PROMPTS (en inglés, como el corpus; la razón, en español, va ANTES del veredicto)
@@ -442,22 +458,52 @@ def comando_acuerdo(args: argparse.Namespace) -> None:
 
 
 def comando_comparar(args: argparse.Namespace) -> None:
-    """Regla de decisión de la Fase B: gana el brazo con mejor media si el IC95 de la diferencia pareada no incluye 0; si lo incluye, el más simple."""
+    """Compara configuraciones pregunta a pregunta con los juicios del juez.
+
+    En dev (fases A y B) NO se usa significancia: se decide con la diferencia, cuántas preguntas
+    mejoran y cuántas empeoran, y lo que cuesta la pieza (tiempo, complejidad). La columna "lectura"
+    aplica el umbral fijado antes de mirar (umbral_neto: al menos --margen y más de 1,5 veces la raíz
+    de las preguntas que cambian): con un balance neto menor es un empate. Si todas las preguntas comparadas son de test (que se mide una sola vez), se
+    añaden el IC 95 % (bootstrap pareado) y la p (prueba de aleatorización pareada), igual que en
+    comparar.py, y la lectura pasa a ser la de la p (< 0,05)."""
     positiva = CRITERIOS[args.criterio][0]
+    split_de = {q: r.get("split", "dev") for q, r in registros_por_qid(args.testset).items()}
 
     def cargar(ruta: str) -> dict[str, float]:
         return {j["qid"]: float(j[args.criterio]["verdict"] == positiva) for j in leer_jsonl(Path(ruta)) if j[args.criterio]["verdict"]}
 
     base = cargar(args.base)
-    lineas = [f"Base: {Path(args.base).stem} ({args.criterio}, tasa de `{positiva}`)", "",
-              "| Brazo | n | media base | media brazo | diferencia | IC95 | mejoran | empeoran | p (signos) |", "|---|---|---|---|---|---|---|---|---|"]
+    filas = []
     for ruta in args.brazos:
         brazo = cargar(ruta)
         comunes = sorted(set(base) & set(brazo))
-        r = comparar_pareado([base[q] for q in comunes], [brazo[q] for q in comunes], 10000, 0)
-        ic = f"[{r['ic95'][0]:.2f}, {r['ic95'][1]:.2f}]" if r["ic95"] else "-"
-        p = "-" if r["p_signos"] is None else f"{r['p_signos']:.3f}"
-        lineas.append(f"| {Path(ruta).stem} | {r['n']} | {r['media_base']:.3f} | {r['media_brazo']:.3f} | {r['diferencia']:+.3f} | {ic} | {r['mejoran']} | {r['empeoran']} | {p} |")
+        en_test = bool(comunes) and all(split_de.get(q) == "test" for q in comunes)
+        r = comparar_pareado([base[q] for q in comunes], [brazo[q] for q in comunes], 10000, 0, en_test=en_test)
+        filas.append((Path(ruta).stem, en_test, r))
+
+    def numero(valor, formato):
+        return "-" if valor is None else format(valor, formato)
+
+    hay_test = any(en_test for _, en_test, _ in filas)
+    cabecera = ["Brazo", "n", "media base", "media brazo", "diferencia", "mejoran", "empeoran", "empatan", "neto", "umbral", "lectura"]
+    cabecera += ["IC95", "p"] if hay_test else []
+    lineas = [f"Base: {Path(args.base).stem} ({args.criterio}, tasa de `{positiva}`)", "",
+              "| " + " | ".join(cabecera) + " |", "|" + "---|" * len(cabecera)]
+    for nombre, en_test, r in filas:
+        neto, umbral = r["mejoran"] - r["empeoran"], umbral_neto(r["mejoran"], r["empeoran"], args.margen)
+        if en_test and r["p"] is not None:
+            lectura = "no significativa" if r["p"] >= 0.05 else "mejora" if r["diferencia"] > 0 else "empeora"
+        else:
+            lectura = "mejora" if neto >= umbral else "empeora" if neto <= -umbral else "empate"
+        celdas = [nombre, r["n"], numero(r["media_base"], ".3f"), numero(r["media_brazo"], ".3f"), numero(r["diferencia"], "+.3f"),
+                  r["mejoran"], r["empeoran"], r["empatan"], f"{neto:+d}", umbral, lectura]
+        if hay_test:
+            celdas += [f"[{r['ic95'][0]:+.3f}, {r['ic95'][1]:+.3f}]" if r["ic95"] else "-", numero(r["p"], ".3f")]
+        lineas.append("| " + " | ".join(map(str, celdas)) + " |")
+    if not hay_test:
+        lineas += ["", f"Dev: sin IC ni p. La lectura aplica el umbral fijado antes de mirar: el balance neto (mejoran - empeoran) tiene "
+                       f"que llegar a {args.margen} y superar 1,5 veces la raíz de las preguntas que cambian; por debajo es un empate. "
+                       "Si un brazo mejora, falta ver que compense su coste (tiempo, llamadas, complejidad)."]
     print("\n".join(lineas))
 
 
@@ -502,6 +548,8 @@ def main() -> None:
     c.add_argument("--base", required=True, help="JSONL de juicios de la configuración de partida")
     c.add_argument("--brazos", required=True, nargs="+", help="JSONL de juicios de los demás brazos")
     c.add_argument("--criterio", default="correctitud", choices=sorted(CRITERIOS))
+    c.add_argument("--testset", default=TESTSET, help="Para saber si las preguntas son de dev o de test (el IC95 y la p solo salen en test)")
+    c.add_argument("--margen", type=int, default=MARGEN_NETO, help="En dev: mínimo del balance neto (mejoran - empeoran); además tiene que superar 1,5 veces la raíz de las preguntas que cambian")
     c.set_defaults(funcion=comando_comparar)
 
     args = parser.parse_args()

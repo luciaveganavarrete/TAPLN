@@ -40,7 +40,24 @@ k = 8 es el número de chunks de cada fuente que recibe el LLM; también se mide
 **Reglas para decidir**
 - **Las piezas se añaden, no se quitan.** Se parte de la búsqueda sola y cada experimento añade **una** pieza a lo mejor del anterior.
 - **En `dev` se decide con criterio, sin p ni intervalos** (con 132 preguntas, diferencias de unos 10 puntos pueden ser ruido). Se mira todo junto: las cuatro métricas en total y por tipo, cuántas preguntas mejoran o empeoran, el tiempo y la complejidad que añade la pieza. Si no hay una mejora clara, se queda lo más sencillo.
-- **`test` se usa una sola vez**, al final. Ahí sí hay IC 95 % y p (`comparar.py`).
+- **Vale igual en la fase B** (`juez.py comparar`): en dev solo hay medias, diferencia y cuántas preguntas mejoran, empeoran y empatan. Como los veredictos del juez son binarios, se fija un umbral antes de mirar: un brazo solo **mejora** si el balance neto (mejoran − empeoran) llega a **+umbral**, y solo **empeora** si llega a −umbral; entre medias es un **empate**. El neto tiene que ser de **al menos 5 preguntas** y además **superar 1,5 veces la raíz de las preguntas que cambian de veredicto** (con 10 que cambian, el umbral es 5; con 24, 8; con 50, 11). Si mejora, además tiene que compensar su coste; si empata, gana el más simple o barato. `juez.py comparar` enseña el neto, el umbral y esta lectura (`--margen` cambia el mínimo de 5, pero solo antes de mirar).
+- **`test` se usa una sola vez**, al final, con la configuración ya elegida. Ahí sí hay IC 95 % (bootstrap pareado) y p (prueba de aleatorización pareada, bilateral), en `comparar.py` en la fase A y en `juez.py comparar` en la B. Es el único sitio donde se presenta como prueba.
+
+**Por qué no hay p ni IC en dev.** En dev se prueban muchas configuraciones con las mismas preguntas, una detrás de otra, y cada paso parte del ganador del anterior. Un intervalo o una p calculados después de elegir al mejor exageran la mejora, porque se ha elegido justo el brazo al que el azar favoreció. Además, con 150 preguntas solo unas 20-25 cambian de veredicto entre dos brazos, así que el IC 95 % de la diferencia ronda ±5-7 puntos: si se exigiera que no incluyera el 0, casi siempre ganaría el brazo más simple por desempate, no por los datos. En dev la tarea es elegir; la prueba es la medida única en `test`.
+
+**De dónde sale el umbral.** Si dos brazos fueran iguales, cada pregunta que cambia de veredicto tendría la misma probabilidad de mejorar que de empeorar, y el balance neto variaría solo por azar con una desviación típica igual a la raíz de las preguntas que cambian (con 25 que cambian, ±5). El umbral pide 1,5 veces esa desviación, y nunca menos de 5 preguntas. Entre dos brazos iguales, uno lo pasa por azar más o menos 1 de cada 15 veces en cada sentido; por eso, si el que mejora es más caro, además tiene que compensar su coste. Es un criterio para elegir, no una prueba (la prueba de los signos al 5 % pediría unas 2 veces la raíz), y sirve igual con menos preguntas (por ejemplo, B0 con 40-50), porque lo que cuenta es cuántas cambian, no el total.
+
+**Cómo se calibró.** Con las 14 comparaciones de la fase A, ejecutadas con k = 8 y con k = 10 (`alternativas/k10/`). Entre las dos el ranking es idéntico y solo cambia dónde se corta, así que una regla razonable debería dar el mismo veredicto (mejora, empate o empeora) con las dos. En Recall@k:
+
+| Regla | Comparaciones cuyo veredicto cambia con k | Veredictos que no son empate |
+|---|---|---|
+| neto ≥ 5 | 3 (A2 400, A5 expandida y A5 concatenar) | 13 |
+| neto ≥ max(5, √d) | 3 (las mismas) | 13 |
+| neto ≥ 7 | 1 (A3 filtros) | 7 |
+| neto ≥ 2·√d (como la prueba de los signos) | 2 (A1b y A3 filtros) | 6 |
+| **neto ≥ 5 y neto > 1,5·√d** | **0** | 8 |
+
+(d = preguntas que cambian.) Con la regla elegida, todas las decisiones de la fase A salen igual que las que se tomaron: el híbrido gana a BM25 y al denso, los filtros mejoran, y A1b, A2, el rerank y la reformulación empatan, así que se queda lo más sencillo. La regla se ha calibrado con resultados de la fase A ya vistos, pero se fija **antes** de ejecutar la fase B, que es donde se aplica.
 
 **Herramientas**
 

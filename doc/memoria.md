@@ -230,7 +230,7 @@ Cada pregunta guarda:
 
 - recuperación: **Hit@k, Recall@k y MRR** sobre las unidades de evidencia, mirando el ranking de cada fuente por separado (que es lo que ve el generador);
 - generación (opcional, con Ollama): F1 y recall de tokens, si cita la evidencia y cuánto se abstiene;
-- comparación pareada: diferencia por pregunta, intervalo de confianza al 95 % por bootstrap, cuántas mejoran/empeoran/empatan y prueba de los signos.
+- comparación pareada: diferencia por pregunta y cuántas mejoran/empeoran/empatan. En `dev` se decide solo con eso y con un margen fijado antes de mirar, sin p ni intervalos: se comparan muchas configuraciones con las mismas preguntas y se elige la mejor, así que un intervalo calculado después exageraría la mejora. El intervalo de confianza al 95 % (bootstrap pareado) y la p (prueba de aleatorización pareada) solo se calculan en `test`, que se mide una sola vez con la configuración ya elegida.
 
 Las reglas son: dos tercios en `dev`, un tercio en `test`; el test no se toca hasta el final y se guarda su hash; no se eligen preguntas mirando los resultados del sistema. Con 30 preguntas el intervalo de confianza de una proporción ronda ±16 puntos, así que las cifras se leen con el tamaño de muestra delante.
 

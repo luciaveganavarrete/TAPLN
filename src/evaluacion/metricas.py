@@ -193,32 +193,32 @@ def bootstrap_ic(diferencias: list[float], repeticiones: int, semilla: int) -> t
     return float(np.percentile(medias, 2.5)), float(np.percentile(medias, 97.5))
 
 
-def prueba_signos(mejoran: int, empeoran: int) -> float | None:
-    """p-valor bilateral exacto de la prueba de los signos (los empates no cuentan).
-    None si no hay ninguna pregunta con diferencia."""
-    n = mejoran + empeoran
-    if n == 0:
-        return None
-    cola = sum(math.comb(n, i) for i in range(min(mejoran, empeoran) + 1)) / 2**n
-    return min(1.0, 2 * cola)
+def comparar_pareado(
+    base: list[float], brazo: list[float], remuestreos: int, semilla: int, en_test: bool = False
+) -> dict:
+    """Compara dos listas de valores de las MISMAS preguntas, en el mismo orden (lo usa juez.py comparar).
 
-
-def comparar_pareado(base: list[float], brazo: list[float], remuestreos: int, semilla: int) -> dict:
-    """Compara dos listas de valores de las MISMAS preguntas, en el mismo orden (lo usa juez.py comparar)."""
+    Siempre da la diferencia y cuántas preguntas mejoran, empeoran y empatan. El IC 95 % (bootstrap
+    pareado) y la p (prueba de aleatorización pareada, la misma que usa comparar.py) solo se calculan
+    con `en_test=True`: en dev se prueban muchas configuraciones con las mismas preguntas y se elige
+    la mejor, así que un intervalo o una p calculados después exageran la mejora (ver
+    src/evaluacion/experimentos.md, sección 2)."""
     diferencias = [b - a for a, b in zip(base, brazo)]
     mejoran = sum(d > 1e-12 for d in diferencias)
     empeoran = sum(d < -1e-12 for d in diferencias)
-    ic = bootstrap_ic(diferencias, remuestreos, semilla) if len(diferencias) >= 2 else None
+    calcular = en_test and len(diferencias) >= 2
+    ic = bootstrap_ic(diferencias, remuestreos, semilla) if calcular else None
+    p = prueba_aleatorizacion(diferencias, remuestreos, semilla) if calcular else None
     return {
         "n": len(diferencias),
         "media_base": float(np.mean(base)) if base else None,
         "media_brazo": float(np.mean(brazo)) if brazo else None,
         "diferencia": float(np.mean(diferencias)) if diferencias else None,
         "ic95": list(ic) if ic else None,
+        "p": p,
         "mejoran": int(mejoran),
         "empeoran": int(empeoran),
         "empatan": len(diferencias) - int(mejoran) - int(empeoran),
-        "p_signos": prueba_signos(int(mejoran), int(empeoran)),
     }
 
 
