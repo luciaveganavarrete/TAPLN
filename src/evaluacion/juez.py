@@ -85,9 +85,7 @@ mention, ignore them unless they contradict the reference.
 2. Ignore wording, order, length and style. Only the facts matter.
 3. Verdict (there is no middle option):
    - "correcta": the system answer contains all the essential facts of the reference and \
-nothing in it contradicts the reference. Essential facts are the ones the QUESTION asks for\
-(if it asks who and why, both parts). Details of the reference that the question does not \
-ask for are context: missing them does not make the answer incorrect.
+nothing in it contradicts the reference. 
    - "incorrecta": anything else. It misses at least one essential fact, it mixes a \
 correct fact with a wrong one, it contradicts the reference, or it answers a different \
 question.
