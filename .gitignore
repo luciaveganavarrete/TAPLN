@@ -15,3 +15,8 @@ venv/
 # Python y notebooks
 *.egg-info/
 .ipynb_checkpoints/
+
+datos/
+resultados/busqueda_viejo
+figuras/busqueda_viejo
+
