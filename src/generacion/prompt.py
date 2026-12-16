@@ -317,5 +317,8 @@ def validar_citas(respuesta: str, ids_enviados: set[str]) -> tuple[list[str], li
 
 
 def es_abstencion(respuesta: str) -> bool:
-    """True si el modelo dice que el contexto no contiene la respuesta."""
-    return FRASE_ABSTENCION.lower() in respuesta.lower()
+    """True si la respuesta ES la abstención: empieza por la frase de abstención.
+
+    Una respuesta que contesta y al final añade la frase (por ejemplo, para la fuente que no
+    encontró nada) NO es una abstención: contesta."""
+    return respuesta.strip().lower().startswith(FRASE_ABSTENCION.lower())

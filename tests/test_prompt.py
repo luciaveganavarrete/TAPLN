@@ -103,6 +103,8 @@ class TestCitas(unittest.TestCase):
         self.assertTrue(es_abstencion("The context does not contain the answer."))
         self.assertTrue(es_abstencion("the context DOES NOT contain the answer."))
         self.assertFalse(es_abstencion("A cake [hp1:book:ch04:c003]."))
+        # contesta y al final añade la frase: no es una abstención
+        self.assertFalse(es_abstencion("A cake [hp1:book:ch04:c003]. The context does not contain the answer."))
 
 
 class TestPromptFuente(unittest.TestCase):
