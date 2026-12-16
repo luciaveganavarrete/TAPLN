@@ -1,30 +1,22 @@
-"""Índice BM25 (búsqueda léxica) de los chunks: un índice por `source` (book, script).
+"""Fase 4a: índice BM25 (búsqueda léxica), uno por fuente (book y script).
 
-Lee los chunks de todos los títulos, tokeniza su texto y guarda, para cada chunk,
-el peso BM25 de cada término que contiene. buscar.py usa esos pesos para puntuar
-una consulta.
+Lee los chunks de todos los títulos, los tokeniza y guarda el peso BM25 de cada término
+en cada chunk. Se hace un índice por fuente, y no uno global ni uno por título, porque la
+idf y la longitud media se distorsionan al mezclar narración y guion, y lo rara que es una
+palabra se debe medir sobre todo lo que se busca.
 
-POR QUÉ UN ÍNDICE POR SOURCE Y NO UNO POR TÍTULO NI UNO GLOBAL
-    La idf de un término depende de en cuántos chunks aparece. Si mezclásemos libro y
-    guion en un solo índice, la idf de "Harry" o "Hogwarts" se calcularía sobre textos
-    de naturaleza distinta (párrafos de narración vs. escenas con diálogo) y se
-    distorsionaría; además, el avgdl (longitud media) es muy distinto en cada uno.
-    Un índice por título (hp1, hp2...) tampoco: la idf de un nombre propio debe medirse
-    sobre todo el corpus donde se busca, no sobre un libro suelto.
-    Los resultados de los dos índices se combinan luego en buscar.py con RRF.
+Salidas, en la carpeta "embeddings" de [salidas]:
+    <source>_vocabulario.json: vocabulario (orden alfabético), idf de cada término, avgdl,
+                               k1, b y la huella de los chunks
+    <source>_vectores.jsonl:   un registro por chunk {chunk_id, idx, val}: posiciones de
+                               sus términos en el vocabulario (ordenadas) y sus pesos
 
-SALIDAS (datos/embeddings/, una pareja por source)
-    <source>_vocabulario.json : {"vocabulario": [...], "idf": {...}, "avgdl", "k1", "b", ...}
-    <source>_vectores.jsonl   : un registro por chunk {chunk_id, idx: [...], val: [...]}
-                                idx = posiciones en el vocabulario (ordenadas)
-                                val = peso BM25 de cada término en ese chunk
+La búsqueda (busqueda/indices.py) usa tokenizar, vectorizar_consulta, similitud y
+leer_vocabulario de este módulo.
 
-USO (desde la raíz del proyecto)
-    python src/embeddings/embeber_bm25.py --config src/config/recuperacion.toml
-    python src/embeddings/embeber_bm25.py --source book
+Uso, desde la raíz del proyecto:
+    uv run python src/embeddings/embeber_bm25.py [--config src/config/recuperacion.toml] [--source book]
 """
-
-from __future__ import annotations
 
 import argparse
 import json
@@ -35,42 +27,23 @@ from bisect import bisect_left
 from collections import Counter
 from pathlib import Path
 
+# Se ejecuta por ruta (python src/embeddings/...): añade src/ para poder importar comun/
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from comun.archivos import cargar_toml  # noqa: E402
 from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
 
 
-# =============================================================================
-# TOKENIZACIÓN Y STOPWORDS
-# =============================================================================
+# --- Tokenización ----------------------------------------------------------------------
 
-# Un token = una racha de letras/dígitos en minúsculas. El apóstrofo NO forma parte
-# del token, así que "didn't" y "didn’t" (recto o curvo) dan lo mismo: "didn" + "t".
-#
-# Opciones barajadas:
-#   a) Conservar el apóstrofo dentro de la palabra ("didn't", "harry's" como un token).
-#      Descartada: obliga a normalizar ’ -> ' y a listar cada contracción completa
-#      en la stoplist, y "harry's" no coincidiría con "harry" en la consulta.
-#   b) Partir por el apóstrofo (la elegida). "harry's" -> "harry" + "s", y los
-#      fragmentos sueltos ("t", "s", "ll", "ve"...) se eliminan con la stoplist.
-#   c) Usar un tokenizador de NLTK/spaCy. Descartada: dependencia extra para algo
-#      que aquí se resuelve con una línea.
+# Un token es una racha de letras o dígitos en minúsculas. El apóstrofo parte la palabra:
+# "didn't" y "didn’t" dan lo mismo, y "harry's" da "harry", que coincide con la consulta.
 PATRON_TOKEN = re.compile(r"[a-z0-9]+")
 
-# Stopwords inglesas: palabras tan frecuentes que no discriminan. Su idf ya es casi 0,
-# pero sin quitarlas SUMAN puntuación en cualquier chunk largo y ahogan a la palabra
-# importante (caso real: "What does harry have on his forehead?" -> solo "forehead"
-# aportaba información y perdía frente a chunks con muchos "does/have/his").
-#
-# Incluye los restos que deja partir las contracciones ("didn't" -> "didn" + "t").
-#
-# Decisiones sobre qué NO quitar:
-#   - "no", "not", "nor": para BM25 da igual, pero conservan la negación en el texto
-#     indexado ("did not" vs "did") por si se amplía el sistema.
-#   - Verbos de diálogo (said, asked, told): pueden formar parte de una pregunta
-#     legítima ("Who told Harry...?"). Medirlo con el test set sería un experimento.
-#   - Números y nombres propios: pueden ser la respuesta ("seven", "Hagrid").
+# Palabras funcionales del inglés y restos de las contracciones (d, ll, m, re, s, t, ve).
+# Sin quitarlas, los chunks largos con muchos "does/have/his" ganaban al que tenía la
+# palabra importante. Se mantienen las negaciones, los verbos de diálogo (said, told), los
+# números y los nombres propios, que pueden ser parte de la pregunta o de la respuesta.
 STOPWORDS_INGLES = frozenset("""
 a about above after again against ain all am an and any are aren as at be because been
 before being below between both but by can cannot could couldn did didn do does doesn
@@ -84,253 +57,155 @@ yourself yourselves
 d ll m re s t ve
 """.split())
 
-# Stopwords por source. Se aplican AL INDEXAR Y AL CONSULTAR con el mismo source: si
-# solo se aplicaran en un lado, el vocabulario y la consulta no coincidirían.
-# El guion añade términos del formato (cabeceras INT./EXT., transiciones, marcas
-# "(O.S.)"/"(V.O.)") que no existen en el libro y no aportan significado.
-# Ojo: "o" y "v" son los restos de "O.S." y "V.O." al partir por el punto
-# ("s" ya está en STOPWORDS_INGLES).
-STOPWORDS: dict[str, frozenset[str]] = {
+# Por fuente, porque se aplican igual al indexar y al buscar. El guion quita además las
+# palabras de formato: cabeceras (INT./EXT.), transiciones y los restos "o" y "v" de
+# (O.S.) y (V.O.). "match" no se quita, aunque exista "MATCH CUT": casi siempre es una
+# palabra real ("Quidditch match").
+STOPWORDS = {
     "book": STOPWORDS_INGLES,
     "script": STOPWORDS_INGLES | frozenset({
         "int", "ext", "ie", "ei",
         "cut", "fade", "dissolve", "smash", "continued", "contd", "cont",
         "o", "v",
     }),
-    # "match" NO está: aunque exista la transición "MATCH CUT", en hp1 solo aparece como
-    # palabra real ("Quidditch match", "rugby match", "A match STRIKES") y quitarla hacía
-    # imposible buscar el partido de Quidditch en el guion.
 }
 
 
-def tokenizar(texto: str, source: str) -> list[str]:
-    """Minúsculas, trocea en tokens y descarta las stopwords de ese source."""
-    stopwords_fuente = STOPWORDS.get(source, frozenset())
-    return [
-        termino
-        for termino in PATRON_TOKEN.findall(texto.lower())
-        if termino not in stopwords_fuente
-    ]
+def tokenizar(texto: str, source: str):
+    """Tokens del texto en minúsculas, sin las palabras vacías de esa fuente."""
+    vacias = STOPWORDS.get(source, frozenset())
+    return [t for t in PATRON_TOKEN.findall(texto.lower()) if t not in vacias]
 
 
-# =============================================================================
-# BM25
-# =============================================================================
+# --- BM25 ------------------------------------------------------------------------------
 
-def idf_bm25(frecuencia_documental: int, total_chunks: int) -> float:
-    """IDF de BM25 en la variante de Lucene.
+def idf_bm25(df: int, n_chunks: int):
+    """idf de Lucene: log(1 + (N - df + 0,5) / (df + 0,5)).
 
-        idf(df, N) = log(1 + (N - df + 0.5) / (df + 0.5))
-
-    Opciones barajadas:
-      a) IDF clásico de Robertson-Spärck Jones, log((N - df + 0.5) / (df + 0.5)):
-         se vuelve NEGATIVO si el término está en más de la mitad de los chunks, y
-         un término frecuente acabaría restando puntos.
-      b) La variante con el "+1" dentro del log (la elegida): siempre positiva.
+    La clásica, sin el 1 + dentro del log, es negativa para términos que salen en más de
+    la mitad de los chunks, y un término frecuente acabaría restando puntos.
     """
-    numerador = total_chunks - frecuencia_documental + 0.5
-    denominador = frecuencia_documental + 0.5
-    return math.log(1.0 + numerador / denominador)
+    return math.log(1.0 + (n_chunks - df + 0.5) / (df + 0.5))
 
 
-def construir_indice(
-    chunks_fuente: list[dict],
-    k1: float,
-    b: float,
-    source: str,
-) -> tuple[list[str], list[dict], dict]:
-    """Devuelve (vocabulario, registros por chunk, metadatos del índice).
+def construir_indice(chunks: list[dict], k1: float, b: float, source: str):
+    """Devuelve (vocabulario, registros por chunk, metadatos).
 
-    Peso de un término t en un chunk d (fórmula BM25):
-        idf(t) * f * (k1 + 1) / (f + k1 * (1 - b + b * dl / avgdl))
-    con f = veces que aparece t en d, dl = longitud de d y avgdl = longitud media.
-      - k1 controla la saturación: repetir una palabra 10 veces no vale 10 veces más.
-      - b controla la normalización por longitud: 0 = ignorarla, 1 = total. Un chunk
-        largo tiene más probabilidades de contener un término "por azar".
+    Peso de un término t en un chunk d:
+        idf(t) · f · (k1 + 1) / (f + k1 · (1 − b + b · dl / avgdl))
+    con f = veces que sale t en d y dl = longitud de d (sin palabras vacías). k1 hace que
+    repetir una palabra no multiplique su peso; b compensa que un chunk largo contenga más
+    términos por azar.
     """
-    tokens_por_chunk = [tokenizar(chunk["text"], source) for chunk in chunks_fuente]
-    total_chunks = len(chunks_fuente)
+    tokens_por_chunk = [tokenizar(c["text"], source) for c in chunks]
+    n_chunks = len(chunks)
 
-    # df = en cuántos chunks aparece cada término (set: cuenta una vez por chunk).
-    frecuencia_documental: Counter[str] = Counter()
-    for tokens_chunk in tokens_por_chunk:
-        frecuencia_documental.update(set(tokens_chunk))
+    df: Counter[str] = Counter()  # en cuántos chunks sale cada término
+    for tokens in tokens_por_chunk:
+        df.update(set(tokens))
 
-    # Vocabulario ORDENADO alfabéticamente: los índices son estables entre ejecuciones
-    # y, como consecuencia, los vectores de cada chunk quedan ordenados por índice.
-    vocabulario = sorted(frecuencia_documental)
-    posicion_termino = {termino: indice for indice, termino in enumerate(vocabulario)}
+    # Orden alfabético: las posiciones no cambian entre ejecuciones y los vectores de cada
+    # chunk quedan ordenados, que es lo que necesita `similitud`.
+    vocabulario = sorted(df)
+    posicion = {t: i for i, t in enumerate(vocabulario)}
+    avgdl = sum(len(tokens) for tokens in tokens_por_chunk) / n_chunks
 
-    # Longitud medida DESPUÉS de quitar stopwords, igual que el resto del índice.
-    avgdl = sum(len(tokens_chunk) for tokens_chunk in tokens_por_chunk) / total_chunks
+    registros = []
+    for chunk, tokens in zip(chunks, tokens_por_chunk):
+        factor_longitud = k1 * (1 - b + b * len(tokens) / avgdl)
+        idx, val = [], []
+        for termino, f in sorted(Counter(tokens).items()):
+            idx.append(posicion[termino])
+            val.append(idf_bm25(df[termino], n_chunks) * f * (k1 + 1) / (f + factor_longitud))
+        registros.append({"chunk_id": chunk["chunk_id"], "idx": idx, "val": val})
 
-    registros_chunk = []
-    for chunk, tokens_chunk in zip(chunks_fuente, tokens_por_chunk):
-        longitud_chunk = len(tokens_chunk)
-        factor_longitud = k1 * (1 - b + b * longitud_chunk / avgdl)
-        indices_terminos, pesos_bm25 = [], []
-
-        for termino, frecuencia_termino in sorted(Counter(tokens_chunk).items()):
-            indices_terminos.append(posicion_termino[termino])
-            pesos_bm25.append(
-                idf_bm25(frecuencia_documental[termino], total_chunks)
-                * frecuencia_termino
-                * (k1 + 1)
-                / (frecuencia_termino + factor_longitud)
-            )
-
-        registros_chunk.append({
-            "chunk_id": chunk["chunk_id"],
-            "idx": indices_terminos,
-            "val": pesos_bm25,
-        })
-
-    # La idf se guarda en el vocabulario solo para poder inspeccionarla a mano.
     metadatos = {
         "source": source,
-        "huella_chunks": huella_chunks(chunks_fuente),
-        "n_chunks": total_chunks,
+        "huella_chunks": huella_chunks(chunks),
+        "n_chunks": n_chunks,
         "avgdl": avgdl,
         "k1": k1,
         "b": b,
         "n_terminos": len(vocabulario),
-        "idf": {
-            termino: idf_bm25(frecuencia_documental[termino], total_chunks)
-            for termino in vocabulario
-        },
+        "idf": {t: idf_bm25(df[t], n_chunks) for t in vocabulario},  # solo para revisarla
     }
-    return vocabulario, registros_chunk, metadatos
+    return vocabulario, registros, metadatos
 
 
-# =============================================================================
-# CONSULTA (la usa buscar.py)
-# =============================================================================
+# --- Consulta (la usa la búsqueda) ------------------------------------------------------
 
-def vectorizar_consulta(
-    consulta: str,
-    posicion_termino: dict[str, int],
-    source: str,
-) -> tuple[list[int], list[float]]:
-    """Convierte la consulta en un vector disperso: (índices, pesos).
+def vectorizar_consulta(consulta: str, posicion_termino: dict[str, int], source: str):
+    """Consulta -> vector disperso (índices ordenados y sin repetir, pesos).
 
-    - Sin repetidos y ordenado (set + sorted): así el resultado no depende del orden
-      de las palabras ni de si el usuario repite alguna.
-    - Los términos que no están en el vocabulario se ignoran: no pueden puntuar.
-    - Peso 1.0 para todos: el peso con idf y longitud ya está en el lado del chunk.
-      Alternativa descartada: ponderar también la consulta por idf; con consultas de
-      2-5 palabras el efecto es mínimo y complica el código.
+    Peso 1 para cada término: la idf y la longitud ya van en el peso del chunk. Los términos
+    que no están en el vocabulario no pueden puntuar y se ignoran.
     """
-    indices_terminos = sorted({
-        posicion_termino[termino]
-        for termino in tokenizar(consulta, source)
-        if termino in posicion_termino
-    })
-    return indices_terminos, [1.0] * len(indices_terminos)
+    idx = sorted({posicion_termino[t] for t in tokenizar(consulta, source) if t in posicion_termino})
+    return idx, [1.0] * len(idx)
 
 
-def similitud(
-    indices_consulta: list[int],
-    pesos_consulta: list[float],
-    indices_documento: list[int],
-    pesos_documento: list[float],
-) -> float:
-    """Producto escalar entre la consulta y un chunk (vectores dispersos).
+def similitud(indices_consulta: list[int], pesos_consulta: list[float],
+              indices_documento: list[int], pesos_documento: list[float]):
+    """Producto escalar entre la consulta y un chunk, los dos como vectores dispersos.
 
-    Se recorre la CONSULTA (corta) y se busca cada índice en el chunk con búsqueda
-    binaria (indices_documento está ordenado desde el indexado).
-
-    Por qué así: la versión anterior era un "merge" de dos listas que SOLO funciona
-    si ambas están ordenadas; con la consulta en el orden de las palabras daba
-    puntuaciones erróneas en silencio. Esta versión no depende del orden de la
-    consulta, así que ese fallo no puede repetirse.
+    Recorre la consulta (corta) y busca cada índice en el chunk con búsqueda binaria, así
+    que no depende del orden de la consulta. Una versión anterior recorría las dos listas a
+    la vez y, si la consulta no venía ordenada, daba puntuaciones erróneas sin avisar.
     """
-    producto_escalar = 0.0
-
+    total = 0.0
     for indice, peso in zip(indices_consulta, pesos_consulta):
-        posicion = bisect_left(indices_documento, indice)
-        if (
-            posicion < len(indices_documento)
-            and indices_documento[posicion] == indice
-        ):
-            producto_escalar += peso * pesos_documento[posicion]
-
-    return producto_escalar
+        pos = bisect_left(indices_documento, indice)
+        if pos < len(indices_documento) and indices_documento[pos] == indice:
+            total += peso * pesos_documento[pos]
+    return total
 
 
-# =============================================================================
-# LECTURA Y ESCRITURA
-# =============================================================================
+# --- Lectura y escritura ---------------------------------------------------------------
 
-def leer_vocabulario(ruta_json: Path) -> dict:
-    """Lee el JSON de vocabulario y metadatos de BM25."""
+def leer_vocabulario(ruta_json: Path):
+    """Vocabulario y metadatos BM25 de una fuente."""
     return json.loads(ruta_json.read_text(encoding="utf-8"))
 
 
-def guardar_indice(
-    carpeta_salida: Path,
-    source: str,
-    vocabulario: list[str],
-    registros_chunk: list[dict],
-    metadatos: dict,
-) -> None:
-    """Guarda el vocabulario y los vectores BM25 de una fuente."""
-    (carpeta_salida / f"{source}_vocabulario.json").write_text(
-        json.dumps(
-            {"vocabulario": vocabulario, **metadatos},
-            ensure_ascii=False,
-            indent=2,
-        ),
+def guardar_indice(carpeta: Path, source: str, vocabulario: list[str], registros: list[dict], metadatos: dict):
+    (carpeta / f"{source}_vocabulario.json").write_text(
+        json.dumps({"vocabulario": vocabulario, **metadatos}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    with (carpeta / f"{source}_vectores.jsonl").open("w", encoding="utf-8") as f:
+        for registro in registros:
+            f.write(json.dumps(registro, ensure_ascii=False) + "\n")
 
-    with (carpeta_salida / f"{source}_vectores.jsonl").open("w", encoding="utf-8") as archivo:
-        for registro in registros_chunk:
-            archivo.write(json.dumps(registro, ensure_ascii=False) + "\n")
 
-
-# =============================================================================
-# ORQUESTACIÓN
-# =============================================================================
-
-def embeber_bm25(config: dict, source: str | None = None) -> None:
-    """Construye y guarda los índices BM25 de las fuentes solicitadas."""
+def embeber_bm25(config: dict, source: str | None = None):
+    """Construye y guarda el índice BM25 de cada fuente (o solo de `source`)."""
     fuentes = list(config["sources"])
     if source:
         if source not in fuentes:
             sys.exit(f"{source!r} no está en sources (sources: {', '.join(fuentes)})")
         fuentes = [source]
 
-    parametros_bm25 = config.get("bm25", {})
-    # Valores por defecto de Lucene/Elasticsearch.
-    k1 = float(parametros_bm25.get("k1", 1.5))
-    b = float(parametros_bm25.get("b", 0.75))
-
-    carpeta_salida = Path(config["salidas"]["embeddings"])
-    carpeta_salida.mkdir(parents=True, exist_ok=True)
+    parametros = config.get("bm25", {})
+    k1 = float(parametros.get("k1", 1.5))  # valores por defecto de Lucene
+    b = float(parametros.get("b", 0.75))
+    carpeta = Path(config["salidas"]["embeddings"])
+    carpeta.mkdir(parents=True, exist_ok=True)
 
     for fuente in fuentes:
-        chunks_fuente = chunks_por_source(config, fuente)
-        if not chunks_fuente:
+        chunks = chunks_por_source(config, fuente)
+        if not chunks:
             print(f"{fuente}: sin chunks, se omite")
             continue
-
-        vocabulario, registros_chunk, metadatos = construir_indice(
-            chunks_fuente,
-            k1,
-            b,
-            fuente,
-        )
-        guardar_indice(carpeta_salida, fuente, vocabulario, registros_chunk, metadatos)
-        print(
-            f"{fuente}: {metadatos['n_chunks']} chunks, {len(vocabulario)} términos, "
-            f"avgdl={metadatos['avgdl']:.1f} (k1={k1}, b={b})"
-        )
+        vocabulario, registros, metadatos = construir_indice(chunks, k1, b, fuente)
+        guardar_indice(carpeta, fuente, vocabulario, registros, metadatos)
+        print(f"{fuente}: {metadatos['n_chunks']} chunks, {len(vocabulario)} términos, "
+              f"avgdl={metadatos['avgdl']:.1f} (k1={k1}, b={b})")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Genera los índices BM25 por source.")
+def main():
+    parser = argparse.ArgumentParser(description="Genera los índices BM25 por fuente.")
     parser.add_argument("--config", default="src/config/recuperacion.toml")
-    parser.add_argument("--source", default=None, choices=["book", "script"])
+    parser.add_argument("--source", default=None, choices=["book", "script"], help="Solo esta fuente")
     args = parser.parse_args()
     embeber_bm25(cargar_toml(args.config), source=args.source)
 
