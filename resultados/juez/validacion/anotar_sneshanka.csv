@@ -1,30 +1,30 @@
 qid,tipo,pregunta,correctitud,fidelidad,comentario
 d042,comparativa,How does Norbert leave Hogwarts in the book compared to how Hagrid explains it in the film script?,c,n, en la parte del libro no dice nunca lo de los broomsticks ns de donde lo saca
-d091,referencia,"In chapter 11 of the first book, how does Harry end up with the Snitch at the end of his debut match?",i,f, es fiel y el pasaje del libro es correcto pero no responde bien :(
+d091,referencia,"In chapter 11 of the first book, how does Harry end up with the Snitch at the end of his debut match?",i,n, no dice nada de tragarsela y lo del bloqueo intencional no aparece en el trozo
 d050,comparativa,How does Hermione introduce the Polyjuice Potion in the book compared to the film script?,i,n, incorrecta porque: la respuesta no menciona el libro de la biblioteca. no fiel porque: en el chunk del libro no se menciona el nombre de crabbe y goyle aunque en el guion si
 d056,comparativa,How is the Marauder's Map introduced to Harry in the book compared to the film script?,i,n, incorrecta: no se menciona nada de mischief managed. no fiel : CONTRADICCION: dice que fred dice lo de solemnly swear y lo dice george ademas de que harry no expresa interes y nunca se dice nada en el guion de que los hermanos se van quickly
 d013,factual-libro,"In the book Harry Potter and the Chamber of Secrets, how did Mr. Weasley and Lucius Malfoy end up fighting in Flourish and Blotts?",c,f, dudoso lo de c porque le faltan detalles pero la pregunta tampoco los pide
 d116,factual-guion,"In the film Harry Potter and the Prisoner of Azkaban, what does Hagrid make the three friends do in his hut before the execution, and what does he pull out of a flour tin?",c,n, lo de scabbers no aparece en el fragmento
-d069,perturbada,why couldnt harry get thru the wall at the train station in the 2nd book,i,f,se contradice porque mira tanto en el libro como en el script cuando la pregunta especifica BOOK
+d069,perturbada,why couldnt harry get thru the wall at the train station in the 2nd book,i,f,se contradice porque dice q se cierra sola y tb q la cierra dobby
 d077,perturbada,who made that map that insults snape when he tries to read it,c,n, no recupera el nombre de quien hizo el mapa aunq los insultos a snape si
 d144,referencia,"In chapter 3 of the first book, what does Dudley's new school uniform consist of, and what are the sticks supposedly for?",c,n, wtf no responde a nada en ese fragmento lol
 d032,factual-guion,"In the second movie, how does Lockhart get knocked out in the Dueling Club scene with Snape?",c,f,
-d016,factual-libro,"In the third book, who replaced the Fat Lady as guardian of Gryffindor Tower after Sirius Black attacked her portrait, and what was he like?",i,f,busca en el 3 script tb no solo book (lo de tiny knight solo aparece en el script)
-d037,factual-guion,"In the film, how do Harry and Hermione realize they need to throw stones through Hagrid's window while time-traveling?",c,f, no estoy super segura pero juraria q esta bien
+d016,factual-libro,"In the third book, who replaced the Fat Lady as guardian of Gryffindor Tower after Sirius Black attacked her portrait, and what was he like?",c,f,busca en el 3 script tb no solo book (lo de tiny knight solo aparece en el script)
+d037,factual-guion,"In the film, how do Harry and Hermione realize they need to throw stones through Hagrid's window while time-traveling?",i,n, no dice como se dan cuenta y en la respuesta se inventa lo de que es para que no lo vea fudge
 d072,perturbada,why did lockhart lose his memory at the end when he tried to wipe theirs,c,f, el parrafo del script no aporta nada???
-d111,factual-libro,"In the third book, how had Hermione worked out that Lupin was a werewolf?",c,f, con matices: se dice lo del essay y los sintomas pero no se dice como exactamente
+d111,factual-libro,"In the third book, how had Hermione worked out that Lupin was a werewolf?",i,f, con matices: se dice lo del essay y los sintomas pero no se dice como exactamente
 d063,comparativa,How does Hagrid let slip Nicolas Flamel's name in the book compared to the film script?,i,n, en el script se reconoce bien. pero: en el libro la respuesta no es de la primera vez que se menciona a flannel y el chunk recuperado lo confirma
 d017,factual-libro,"In the book Harry Potter and the Prisoner of Azkaban, what did Harry do during his days at the Leaky Cauldron before his third year started?",i,f, incorrecta porque no se menciona diagon alley y xq lo de eating sundaes outside cafes no es verdad 
 d076,perturbada,what did lupin say about how he got the flying dementor thing on the train to back off,c,n, lo del libro es correcto pero el fragmento citado del script no es el chunk
 d035,factual-guion,"In the film Harry Potter and the Prisoner of Azkaban, what happens to Harry's Nimbus 2000 during the stormy Quidditch match with the Dementors?",c,f, es fiel pero no se menciona que se rompe (ni en la referencia)
-d113,factual-guion,"In the film Harry Potter and the Chamber of Secrets, how does Harry get free when Uncle Vernon grabs his ankle as he climbs into the flying car?",c,f,
+d113,factual-guion,"In the film Harry Potter and the Chamber of Secrets, how does Harry get free when Uncle Vernon grabs his ankle as he climbs into the flying car?",i,n, dice que le subieron fred y george y fueron ron y george
 d074,perturbada,why was sirius black coming after harry at hogwarts or was he actually after the rat,c,f,
 d134,perturbada,who was ravenclaws seeker against harry in yr 3 n wat broom she had,i,f, no dice la escoba pero porque el chunk no la menciona
 d114,factual-guion,"In the film, when Mr. Weasley comes home to the Burrow complaining about his night, what does Ron explain about his father's job?",c,n, correcta pero incompleta: solo dice donde trabaja y no es fiel porque no dice nada de cuando vuelve a burrow
 d117,factual-guion,"In the third movie, what do Harry, Ron and Hermione see and hear from the trees as Buckbeak's sentence is carried out, and what makes Ron run off afterwards?",i,n, no responde bien y no lo sacca del chunk recuperado
-d002,factual-libro,"In the book Harry Potter and the Philosopher's Stone, how did Mr. Dursley react when he saw people in cloaks in the streets on the day Voldemort disappeared?",i,f,mezcla cosas aunque los chunks corresponden
-d150,referencia,"In scene 82 of the third film, what do McGonagall and Fudge tell Madam Rosmerta about Black and Pettigrew?",c,f,
-d019,factual-libro,"In the third book, how did the Quidditch final between Gryffindor and Slytherin end?",i,f, no da respuesta pero si la tiene aunque al no recuperar chunk se abstiene
+d002,factual-libro,"In the book Harry Potter and the Philosopher's Stone, how did Mr. Dursley react when he saw people in cloaks in the streets on the day Voldemort disappeared?",c,n,mezcla cosas aunque los chunks corresponden
+d150,referencia,"In scene 82 of the third film, what do McGonagall and Fudge tell Madam Rosmerta about Black and Pettigrew?",i,f, falta la traicion de black a los potter que es relevante
+d019,factual-libro,"In the third book, how did the Quidditch final between Gryffindor and Slytherin end?",i,n, no da respuesta pero si la tiene aunque al no recuperar chunk se abstiene
 d046,comparativa,How do the book and the script handle Malfoy calling Hermione a Mudblood and Ron's attempt to curse him?,i,f, incorrecta no dice como la llama en realidad y no dice lo de los slugs en el libro
 d020,factual-libro,"In the book, how did Crookshanks help Sirius Black get into Gryffindor Tower?",c,f,
 d106,factual-libro,"In the second book, how was Harry punished after pretending to put a spell on Dudley in the garden on his birthday?",c,f,
@@ -37,5 +37,5 @@ d102,perturbada,why did harry finally feel calm at the feast after the dementor 
 d095,referencia,"In Chapter Ten of Harry Potter and the Philosopher's Stone, who bursts into the Halloween feast and what warning does he give?",c,f,
 d061,comparativa,How does the aerial rescue of the wrongly accused man play out in the novel compared with the screenplay?,i,n, nada no responde a lo que se le pregunta FATAL
 d012,factual-libro,"In the second book, what does Professor Binns tell the class when Hermione asks him about the Chamber of Secrets?",c,f,
-d109,factual-libro,"In the second book, what did Ernie Macmillan tell Harry in Herbology after Hermione had been attacked, and who did he then suggest might be Slytherin's heir?",i,f, incorrecta porque no tiene sentido la respuesta pero porque dice que le dice que creia que la habia atacado el pero lo que le dice es perdon por creerlo
+d109,factual-libro,"In the second book, what did Ernie Macmillan tell Harry in Herbology after Hermione had been attacked, and who did he then suggest might be Slytherin's heir?",i,n, incorrecta porque no tiene sentido la respuesta pero porque dice que le dice que creia que la habia atacado el pero lo que le dice es perdon por creerlo
 d098,referencia,"In scene 61 of the third film, while the pupils spend the night on the floor of the hall, what does Snape insinuate to the headmaster and how does Dumbledore reply?",c,f,
