@@ -2,9 +2,9 @@
 
 Resumen de lo decidido sobre la evaluación del sistema, para que cualquiera del grupo se ponga al día.
 
-**Estado (14 de diciembre de 2026)**
-- La fase A (búsqueda) se ejecuta con `src/notebooks/experimentos_busqueda_colab.ipynb`. A1 está hecha; A2–A5 y las curvas de `por_source` están por cerrar.
-- Para la fase B ya existe `src/evaluacion/juez.py` (responder, juzgar y comparar con un LLM como juez).
+**Estado**
+- Fase A (búsqueda) terminada con `src/notebooks/experimentos_busqueda_colab.ipynb`: gana el híbrido con chunks de 300 y filtros, sin rerank ni reformulación (`resultados/busqueda/a3_filtros`). Está escrito en `recuperacion.toml`.
+- Fase B (generación) pendiente, con `src/evaluacion/juez.py` y `src/notebooks/experimentos_generacion.ipynb`.
 - Test set: 200 preguntas (150 dev, 50 test), 132 de dev con evidencia. Ver [sección 5](#5-test-set).
 
 ---
@@ -98,7 +98,7 @@ k = 8 es el número de chunks de cada fuente que recibe el LLM; también se mide
 - **Al LLM que responde: ayudan y hacen falta.** Sin esa pista podría responder con el libro cuando la referencia está escrita con el guion, y la contaríamos como mala. La pista hace que la referencia sea única.
 - **A la búsqueda: casi no influyen.** "film", "movie" y "script" apenas aparecen en los textos; "book" sí (libros dentro de la historia) y puede subir algún chunk, pero es ruido pequeño. Las obras ("in the first book") sí se quitan de la consulta al aplicar el filtro.
 
-**Se vigila en A1:** si las comparativas recuperan claramente peor que el resto, se quitaría también "in the book / film" de la consulta. Mientras no haya problema, no se toca.
+**Comprobado en A1:** las comparativas no recuperan peor que el resto (Recall@8 de 0,785 frente a 0,769 en total), así que "in the book / film" se deja en la consulta.
 
 ---
 
@@ -167,11 +167,11 @@ La configuración final se mide **una sola vez** sobre `test` (`--split test --c
 | no-respondible | 18 | 7 |
 | referencia (capítulo y escena) | 15 | 4 |
 
-**Pendiente de comprobar** (venía de una versión anterior; revisar si ya se hizo):
-- [ ] **Obra en las factuales.** Si casi todas empiezan por "In the first/second/third book/movie", el filtro de obra se activa en todas y los resultados salen inflados. Dejar un tercio sin obra (manteniendo "in the book/film"), solo en sucesos que pasan en una única obra y sin otra pista del título.
-- [ ] **Perturbadas** con evidencia solo del libro, aunque se respondan también en el guion (por ejemplo, d077 en `hp2:script:sc133`). Importa en la fase B: una cita correcta del guion contaría como fallo.
+Las factuales nombran la obra de tres formas, repartidas a tercios (campo `q_variant`: título, ordinal o ninguna), para que el filtro de obra no infle los resultados.
+
+**Pendiente de comprobar:**
+- [ ] **Perturbadas** con evidencia solo del libro, aunque se respondan también en el guion. Importa en la fase B: una cita correcta del guion contaría como fallo.
 - [ ] **t039** (el fantasma junto a Malfoy: ¿se nombra al Barón Sanguinario?) y **d068** (libro y guion dicen casi lo mismo).
-- [ ] Volver a validar: `uv run python src/evaluacion/testset.py validar`.
 
 ---
 
@@ -187,7 +187,6 @@ La configuración final se mide **una sola vez** sobre `test` (`--split test --c
 ## 7. Pendientes
 
 **Experimentos**
-- [ ] Cerrar la fase A (A2–A5) y escribir la configuración ganadora en `recuperacion.toml`.
 - [ ] B0: elegir `por_source` (curva + juez) y escribirlo en `generacion.toml`.
 - [ ] B1 y B2 con `juez.py`; decidir el modelo de B2 según la GPU.
 - [ ] Fase C sobre `test`.
@@ -195,5 +194,4 @@ La configuración final se mide **una sola vez** sobre `test` (`--split test --c
 **Test set:** lo de la [sección 5](#5-test-set).
 
 **Código**
-- [ ] Limpieza pequeña: el comentario de `[contexto]` en `generacion.toml` habla de 3 chunks; el guion de hp3 en `ingesta.toml` pone "Chamber of Secrets"; falta `.DS_Store` en `.gitignore`; `testset.py` tiene un `import json` sin usar.
 - [ ] Revisar las citas si la fidelidad del juez sale baja.

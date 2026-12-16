@@ -10,10 +10,9 @@ temperatura = 0.0
 # El juez solo devuelve un JSON corto. 400 deja margen para la justificación.
 max_tokens = 400
 
-# La fidelidad le manda los fragmentos recuperados (con por_source = 8 son 16 chunks, unos
-# 4.500-5.500 tokens) más la respuesta y las instrucciones. 8192 puede quedarse justo y
-# Ollama recortaría el prompt EN SILENCIO: por eso el juez avisa cuando el prompt roza este
-# tope (campo "posible_recorte" del resultado). Subirlo gasta más memoria de la GPU.
+# La fidelidad le manda los pasajes que cita la respuesta (como mucho los 16 recuperados con
+# por_source = 8, unos 4.500-5.500 tokens) más la respuesta y las instrucciones. Con 8192
+# podría no caber y Ollama recortaría el prompt EN SILENCIO. Subirlo gasta más memoria de la GPU.
 num_ctx = 12288
 
 [ollama]

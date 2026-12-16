@@ -4,7 +4,7 @@ Estado actual: **ingesta, chunking, índices, búsqueda híbrida y generación**
 para hp1, hp2 y hp3 (libro y guion de cada uno). A partir de los PDFs se generan las
 unidades de texto (párrafos del libro y escenas del guion), los chunks, los índices BM25 y
 densos, y con ellos el sistema busca los pasajes y responde con un LLM local (Ollama).
-**En preparación: la evaluación** (`evaluar_recuperacion.py`).
+La evaluación mide la búsqueda (`evaluar_recuperacion.py`) y las respuestas (`juez.py`).
 
 ## Estructura
 
@@ -196,7 +196,6 @@ a repetir este paso):
 | Bloque | Clave | Significado |
 |---|---|---|
 | `[bm25]` | `k1`, `b` | Saturación del `tf` y normalización por longitud (1.5 y 0.75) |
-| `[bm25]` | `min_df` | Comentado: todavía no está implementado |
 | `[denso]` | `modelo` | Modelo de `sentence-transformers` (`BAAI/bge-base-en-v1.5`) |
 | `[denso]` | `batch_size` | Tamaño de batch al codificar los chunks |
 | `[denso]` | `prefijo_consulta` | Prefijo que se añade **solo** a las consultas (no a los chunks). Se guarda dentro del índice y la búsqueda lo lee de ahí. Los `bge-*-en-v1.5` lo recomiendan; para `bge-m3`, ponlo a `""` |
@@ -286,7 +285,7 @@ configura en `[reformulacion]` de `recuperacion.toml`:
 | `modelo` | Modelo de Ollama que reformula. Conviene que sea el mismo que el de `generacion.toml` |
 
 Las reformulaciones se guardan en `datos/llm_cache`, así que repetir una evaluación no
-vuelve a llamar al LLM. Más detalle: `doc/reformulacion.md`.
+vuelve a llamar al LLM.
 
 Ejemplos:
 
@@ -337,8 +336,11 @@ Para ejecutarlo en una GPU: `src/notebooks/colab_evaluacion.ipynb`.
 - **Test set**: `src/evaluacion/testset.py buscar <palabras>` encuentra el id de unidad de un
   pasaje (lo que va en `gold_evidence`); `testset.py validar` comprueba el formato y que
   cada evidencia existe.
-- **Recuperación**: `evaluar_recuperacion.py` (en preparación). Medirá Hit@k, Recall@k y
-  MRR sobre el test set usando `buscar_pregunta`, sin LLM salvo para reformular.
+- **Recuperación**: `evaluar_recuperacion.py` mide Hit@k, Recall@k, MRR y nDCG@k sobre el
+  test set usando `buscar_pregunta`, sin LLM salvo para reformular. `comparar.py` compara dos
+  ejecuciones y `figuras.py` genera las tablas y figuras.
+- **Respuestas**: `juez.py` responde el test set y lo juzga con un LLM (correctitud y
+  fidelidad).
 
 ## Qué hace y qué no hace
 

@@ -1,8 +1,8 @@
 # Configuración del chunking. Rutas relativas a la raíz del proyecto.
 #
-# Para probar otra configuración (experimentos E2/E3 del plan) se copia este archivo, se
-# cambian los parámetros Y la carpeta "chunks" de [salidas], para no pisar los chunks anteriores:
-#     python -m chunking.trocear --config src/config/chunking_200.toml
+# Variante de chunking.toml para el experimento A2 (tamaño de chunk). Solo cambian los
+# tamaños de [libro] y [guion] y la carpeta "chunks" de [salidas]:
+#     uv run python -m chunking.trocear --config src/config/experimentos/chunking_200.toml
 
 # Títulos a trocear (prefijo de los ids y de los nombres de archivo)
 titulos = ["hp1", "hp2", "hp3"]
@@ -11,7 +11,6 @@ titulos = ["hp1", "hp2", "hp3"]
 # Entrada: unidades de la ingesta, salida de procesar.py
 procesado = "datos/procesado"
 # Salida: chunks. Va en datos/ porque lleva texto con copyright (fuera de git)
-# VER SI CAMBIAMOS ESTO
 chunks = "datos/chunks_200"
 
 [tokens]

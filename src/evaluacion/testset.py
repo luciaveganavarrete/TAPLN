@@ -17,11 +17,12 @@ USO (desde la raíz del proyecto)
 Una frase entre comillas se busca tal cual. Cada resultado enseña un trozo de texto alrededor
 de la primera palabra: ábrelo entero en datos/procesado/hp1_book.txt o hp1_script.txt si dudas.
 
-FORMATO DEL TEST SET (contrato I5 de doc/plan.md): un JSON por línea con
+FORMATO DEL TEST SET: un JSON por línea con
     qid, question, type, split ("dev" o "test"), reference_answer, gold_evidence
 y, solo en las preguntas que tienen respuesta en el libro Y en el guion, también
     reference_book, reference_script   (la respuesta según cada fuente)
-Detalles y reglas de anotación: evaluacion/testset/LEEME.md
+gold_evidence es la lista de unit_id (no chunk_id) que contienen la respuesta, y
+reference_answer se escribe solo con lo que dice esa evidencia.
 """
 
 from __future__ import annotations

@@ -30,18 +30,13 @@ embeddings = "datos/embeddings"
 # b:  normalización por longitud (0 = sin normalizar, 1 = normalización total)
 k1 = 1.5
 b  = 0.75
-# Términos que aparecen en menos chunks que esto se ignoran al construir el vocabulario (ruido de OCR, erratas que aparecen una sola vez...)
-# En este caso como es 1 no se ignora nada pero xq hay nombres rarisimos en harry potter, se puede ajustar luego si queremos
-# OJO: de momento embeber_bm25.py NO lee este valor (no está implementado), por eso está comentado.
-# Con min_df = 2 un nombre que aparezca en un solo chunk dejaría de ser buscable.
-# min_df = 1
 
 [denso]
-# Modelo para los embeddings densos, admite hasta 512 tokens y nuestros chunks nunca llegan asiq no los corta (bien! :))
+# Modelo para los embeddings densos. Admite hasta 512 tokens (embeber_denso.py avisa si algún chunk no cabe).
 modelo = "BAAI/bge-base-en-v1.5"
 # Tamaño de batch al codificar los chunks (sube si tienes GPU)
 batch_size = 32
-# Prefijo que se añade SOLO a las consultas (los chunks se indexan sin prefijo). <- IMPORTANTE CAMBIAR SI SE CAMBIA EL MODELO
+# Prefijo que se añade SOLO a las consultas (los chunks se indexan sin prefijo). Depende del modelo.
 # bge-*-en-v1.5 recomienda este prefijo. Para bge-m3, ponlo a "".
 # Se guarda dentro del índice al indexar, y la búsqueda lo lee de ahí: por eso va en este bloque.
 prefijo_consulta = "Represent this sentence for searching relevant passages: "
@@ -51,8 +46,7 @@ prefijo_consulta = "Represent this sentence for searching relevant passages: "
 # Cambiar algo de aquí NO obliga a reindexar: se puede experimentar directamente.
 # Lo que hace el SISTEMA al buscar (preguntar.py) sale de aquí: el modo de [busqueda] y
 # el "activa" de [filtros], [rerank] y [reformulacion]. La evaluación no los lee: cada
-# experimento los fija con sus opciones (evaluar_recuperacion.py). Al terminar los
-# experimentos, aquí se escribe lo que haya ganado.
+# experimento los fija con sus opciones (evaluar_recuperacion.py).
 # =============================================================================
 
 [busqueda]
@@ -79,8 +73,6 @@ denso = 1.0
 [rerank]
 # Cross-encoder que inclina el top-N ya fusionado con RRF. No es un LLM: es un BERT
 # pequeño y viable en CPU. Desde la terminal, buscar.py lo usa con --rerank.
-# Reordenar con el cross-encoder antes de elegir. Desactivado: con la pregunta de prueba
-# no ayudó (ver mejora 11 de doc/a-futuro.md). Se decide en los experimentos.
 activa = false
 modelo = "cross-encoder/ms-marco-MiniLM-L6-v2"
 # Chunks de cada fuente (book y script) que se puntúan antes de cortar a --top.
@@ -95,7 +87,6 @@ peso = 0.05
 # Paso OPCIONAL de la búsqueda: un LLM reescribe la pregunta ANTES de buscar, para que BM25
 # y los embeddings densos encuentren mejor los pasajes (busqueda/reformular.py). Solo cambia
 # el texto con el que se busca: el LLM que responde recibe siempre la pregunta original.
-# Explicación completa: doc/reformulacion.md
 #
 # false = BASELINE: el sistema funciona exactamente como sin esta capa.
 # true = preguntar.py (y el sistema) reformulan antes de buscar. Para medirla no hace falta

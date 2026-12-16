@@ -5,7 +5,7 @@ Recall@k y nDCG@k, en total y por tipo de pregunta: la media de cada una, la dif
 (nueva − base) y cuántas preguntas mejoran, empeoran o empatan. Y el tiempo por pregunta.
 Solo cuentan las preguntas con evidencia.
 
-En dev no hay p ni IC: se decide con criterio (doc/experimentos.md). Solo si las DOS
+En dev no hay p ni IC: se decide con criterio (src/evaluacion/experimentos.md). Solo si las DOS
 ejecuciones son de test se añaden el IC 95 % (bootstrap pareado) y la p (prueba de
 aleatorización pareada, bilateral) con 10 000 repeticiones, y el veredicto (p < 0,05).
 

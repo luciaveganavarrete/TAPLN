@@ -5,7 +5,8 @@ pasa por BuscadorHibrido.buscar_pregunta(), la misma búsqueda que usa el sistem
 
 Una ejecución = una configuración. Por defecto, solo la búsqueda del --modo elegido; cada
 pieza se añade con su opción (--filtros, --rerank, --reformular), sin mirar el toml. Para
-comparar dos ejecuciones guardadas: comparar.py. Experimentos y métricas: doc/experimentos.md.
+comparar dos ejecuciones guardadas: comparar.py. Experimentos y métricas:
+src/evaluacion/experimentos.md.
 
 MÉTRICAS (solo preguntas con evidencia; cada unidad se busca en el ranking de SU fuente)
     Hit@k, Recall@k, MRR y nDCG@k, con k = chunks de cada fuente que recibe el LLM (--k).

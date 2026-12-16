@@ -140,8 +140,6 @@ def empaquetar(
 
     # BUCLE EXTERIOR, una vuelta = un chunk nuevo
     while i < len(piezas):
-        
-        # REVISAR ESTO !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
         # Si el solape heredado + la primera pieza nueva ya no caben en el máximo,
         # se renuncia al solape (mejor un chunk sin solape que uno que supere el tope)
         if repetir and base + _suma(repetir) + piezas[i].tokens > maximo:

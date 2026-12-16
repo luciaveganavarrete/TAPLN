@@ -9,8 +9,6 @@ def numero_escena(escena: str) -> int:
     return int(re.match(r"\d+", escena).group())
 
 
-# A LO MEJOR HAY QUE AUMENTAR PARA QUE ADMITA MAS CIFRAS ! POR SI EN OTRO LIBRO HAY MAS PARRAFOS ?
-# VALE NO, EL N DE PARRAFO SE REINICIA EN CADA CAPITULO, ASI QUE 3 CIFRAS SON SUFICIENTES
 def id_parrafo(titulo: str, capitulo: int, parrafo: int) -> str:
     """Id estable de un párrafo del libro: hp1:book:ch03:p012."""
     return f"{titulo}:book:ch{capitulo:02d}:p{parrafo:03d}"

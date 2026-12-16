@@ -1,8 +1,8 @@
 """Funciones compartidas por los scripts de evaluación: leer el test set y calcular métricas.
 
-Las usan los scripts de evaluación (evaluar_recuperacion.py, comparar.py y, más adelante,
-evaluar_generacion.py). Están aquí, y no en uno de esos scripts, para que ningún script
-tenga que importar de otro. Todo es lógica pura salvo leer el test set y los chunks.
+Las usan evaluar_recuperacion.py, comparar.py y juez.py. Están aquí, y no en uno de esos
+scripts, para que ningún script tenga que importar de otro. Todo es lógica pura salvo leer
+el test set y los chunks.
 """
 
 import math

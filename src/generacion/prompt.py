@@ -6,8 +6,8 @@ QUÉ HACE
 
 DOS ESTRATEGIAS, UN PROMPT PARA CADA UNA
     El sistema puede responder de dos maneras. Las dos se conservan: "una_llamada" es la de
-    partida y es contra la que se compara "por_fuente" (ver doc/plan-respuesta-por-fuente.md).
-    Quien elige una u otra es generacion/responder.py.
+    partida y es contra la que se compara "por_fuente". Quien elige una u otra es
+    generacion/responder.py.
 
     "una_llamada" (la original)
         construir_prompt(pregunta, chunks_libro, chunks_guion)
