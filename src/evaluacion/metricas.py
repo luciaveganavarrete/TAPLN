@@ -17,7 +17,7 @@ from comun.archivos import leer_jsonl
 from comun.chunks import PATRON_CHUNK_ID, chunks_por_source
 
 # Ruta del test set (desde la raíz del proyecto) que usan por defecto los scripts de evaluación.
-TESTSET_POR_DEFECTO = "evaluacion/testset/testset.jsonl"
+TESTSET_POR_DEFECTO = "src/evaluacion/testset.jsonl"
 
 
 # =============================================================================

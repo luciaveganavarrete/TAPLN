@@ -1,13 +1,13 @@
-"""Extracción cruda de los PDFs
+"""Fase 1 de la ingesta: extracción cruda de los PDFs.
 
-Guarda, por página, el texto tal cual lo devuelve pdfplumber y las palabras
-con sus coordenadas (para detectar sangrías del guion). No limpia nada
+Escribe datos/crudo/<titulo>_<tipo>.pages.jsonl con una línea por página:
+    {page, text, words: [{text, x0, top}]}
+`words` es lo que usa la segmentación: la posición de cada palabra da la sangría y los
+huecos entre líneas. `text` es el texto de la página tal cual, solo para revisarlo a mano.
 
 Uso, desde la raíz del proyecto:
-    uv run python -m ingesta.extraer --config src/config/ingesta.toml [--titulo hp1]
+    uv run python -m ingesta.extraer [--config src/config/ingesta.toml] [--titulo hp1]
 """
-
-# Abre cada PDF, recorre sus páginas una a una y guarda, por cada página, el texto y la posición exacta de cada palabra
 
 import argparse
 import json
@@ -19,59 +19,37 @@ from comun.archivos import cargar_toml, fuentes_por_titulo, ruta
 
 
 def extraer_pdf(ruta_pdf: Path, ruta_salida: Path) -> int:
-    """Escribe un JSONL con una línea por página y devuelve el nº de páginas."""
-    ruta_salida.parent.mkdir(parents=True, exist_ok=True) # crea la carpeta datos/crudo/ si no existe
-    # abre el PDF para leer y el JSONL para escribir
+    """Escribe el JSONL de páginas de un PDF y devuelve el nº de páginas."""
+    ruta_salida.parent.mkdir(parents=True, exist_ok=True)
     with pdfplumber.open(ruta_pdf) as pdf, ruta_salida.open("w", encoding="utf-8") as f:
-        # recorrer las páginas
         for n, pagina in enumerate(pdf.pages, start=1):
-            # sacar las palabras con sus atributos 
-            # extract_words devuelve una lista de palabras
-            # Cada una trae por defecto su texto y coordenadas (x0, x1, top, bottom)
-            # NO se piden atributos de fuente (fontname, size): pdfplumber parte las palabras donde cambia la fuente
-            # y mete espacios que no están en el PDF (comilla redonda + texto en cursiva: "“ Oh", "mine. ”")
+            # Sin atributos de fuente (fontname, size): con ellos pdfplumber parte las palabras
+            # donde cambia la fuente y mete espacios que no están en el PDF ("“ Oh", "mine. ”").
             palabras = pagina.extract_words()
-            # construir el registro de la página
             registro = {
-                "page": n, # número de página (desde 1)
-                # Tamaño de la página en puntos
-                "width": pagina.width,
-                "height": pagina.height,
-                # Texto de la página tal como lo devuelve pdfplumber 
-                # (or "" evita None si la página está vacía)
+                "page": n,
                 "text": pagina.extract_text() or "",
-                # Lista de palabras con su información
-                "words": [
-                    {
-                        "text": w["text"],
-                        "x0": round(w["x0"], 1), # posición horizontal (borde izquierdo)
-                        "top": round(w["top"], 1), # posición vertical (desde arriba)
-                        # no se guardan x1 ni bottom, solo necesitamos dónde EMPIEZA cada palabra
-                    }
-                    for w in palabras
-                ],
+                # Solo dónde empieza cada palabra: x0 (horizontal) y top (vertical), en puntos
+                "words": [{"text": w["text"], "x0": round(w["x0"], 1), "top": round(w["top"], 1)} for w in palabras],
             }
-            # escribir una línea JSON por página
-            # ensure_ascii=False conserva caracteres como ’, “, tal cual
-            # Esto importa porque luego se buscan comillas tipográficas en el texto
+            # ensure_ascii=False conserva las comillas tipográficas, que la segmentación busca
             f.write(json.dumps(registro, ensure_ascii=False) + "\n")
-        return len(pdf.pages) # devolver el número de páginas
+        return len(pdf.pages)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extrae el texto crudo de los PDFs")
-    # argumentos opcionales:
     parser.add_argument("--config", default="src/config/ingesta.toml")
     parser.add_argument("--titulo", default=None, help="Solo este título (por defecto, todos)")
     args = parser.parse_args()
     config = cargar_toml(args.config)
 
-    # para cada TITULO lee cada FUENTE (libro y guion)
     for titulo, por_tipo in fuentes_por_titulo(config, args.titulo).items():
         for tipo, fuente in por_tipo.items():
             salida = ruta(config, "crudo", titulo, tipo)
             n = extraer_pdf(Path(fuente["pdf"]), salida)
             print(f"{titulo}/{tipo}: {n} páginas -> {salida}")
+
 
 if __name__ == "__main__":
     main()

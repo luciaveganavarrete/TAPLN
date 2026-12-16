@@ -156,7 +156,7 @@ La configuración final se mide **una sola vez** sobre `test` (`--split test --c
 
 ## 5. Test set
 
-`evaluacion/testset/testset.jsonl`: **200 preguntas** (150 dev, 50 test), hp1, hp2 y hp3 equilibrados.
+`src/evaluacion/testset.jsonl`: **200 preguntas** (150 dev, 50 test), hp1, hp2 y hp3 equilibrados.
 
 | Tipo | dev | test |
 |---|---|---|

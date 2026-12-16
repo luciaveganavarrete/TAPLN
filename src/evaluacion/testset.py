@@ -11,7 +11,7 @@ USO (desde la raíz del proyecto)
     python src/evaluacion/testset.py buscar "chocolate cake" --fuente book
     python src/evaluacion/testset.py buscar HAGRID birthday --fuente script --contexto 120
     python src/evaluacion/testset.py validar
-    python src/evaluacion/testset.py validar --testset evaluacion/testset/testset.jsonl
+    python src/evaluacion/testset.py validar --testset src/evaluacion/testset.jsonl
 
 `buscar` pide que TODAS las palabras salgan en la unidad (da igual el orden y las mayúsculas).
 Una frase entre comillas se busca tal cual. Cada resultado enseña un trozo de texto alrededor
