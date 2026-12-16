@@ -1,10 +1,11 @@
-"""Tests del chunking (src/chunking/segmentar.py). Solo librería estándar.
+"""Tests del chunking (src/chunking/segmentar.py).
 
 Desde la raíz del proyecto:
-    python3 -m unittest discover -s tests -v
+    uv run python -m unittest discover -s tests -v
 
-Los tests sintéticos usan 1 palabra = 1 token para poder razonar con números redondos.
-Los de la última clase usan el corpus real y se saltan si datos/procesado/ no existe.
+Los tests sintéticos cuentan 1 palabra = 1 token para razonar con números redondos.
+Los de la última clase usan el corpus real con el tokenizador del modelo denso, y se
+saltan si datos/procesado/ no existe.
 """
 
 import json
@@ -13,15 +14,13 @@ import unittest
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-from chunking.segmentar import (  # noqa: E402
-    _FRASES,
-    crear_contador,
-    dividir_texto,
-    trocear_guion,
-    trocear_libro,
-)
+from chunking.segmentar import _FRASES, dividir_texto, trocear_guion, trocear_libro  # noqa: E402
+from chunking.trocear import crear_contador  # noqa: E402
 
-contar = crear_contador(1.0)
+
+def contar(texto: str) -> int:
+    """1 palabra = 1 token."""
+    return len(texto.split())
 
 
 def palabras(n: int, prefijo: str = "w") -> str:
@@ -220,7 +219,7 @@ class TestCorpusReal(unittest.TestCase):
     def setUpClass(cls):
         with open(RAIZ / "src" / "config" / "chunking.toml", "rb") as f:
             cfg = tomllib.load(f)
-        cls.contar = staticmethod(crear_contador(cfg["tokens"]["tokens_por_palabra"]))
+        cls.contar = staticmethod(crear_contador(cfg["tokens"]["modelo"]))
 
         def leer(nombre: str) -> list[dict]:
             with open(RAIZ / "datos" / "procesado" / nombre, encoding="utf-8") as f:

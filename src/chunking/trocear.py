@@ -1,203 +1,106 @@
-"""Divide las unidades de la ingesta (párrafos y escenas) en chunks listos para indexar
+"""Fase 3: trocea las unidades de la ingesta (párrafos y escenas) en chunks.
 
-Para cada título de la configuración, lee datos/procesado/<titulo>_book.jsonl y
-<titulo>_script.jsonl (salida de procesar.py) y escribe en datos/chunks/:
-  - <titulo>_chunks.jsonl: chunks de libro y guion {chunk_id, source, unit_ids, text, meta}
-  - <titulo>_chunks_estadisticas.json: parámetros usados y tamaños, para comparar configuraciones
+Para cada título lee datos/procesado/<titulo>_book.jsonl y <titulo>_script.jsonl (salida
+de procesar.py) y escribe en la carpeta "chunks" de [salidas]:
+  - <titulo>_chunks.jsonl: chunks de libro y guion (contrato I2)
+    {chunk_id, source, unit_ids, text, meta};
+  - <titulo>_chunks_estadisticas.json: parámetros usados y tamaños, para comparar
+    configuraciones.
 
-Este archivo NO decide cómo se corta el texto: eso lo hace segmentar.py. Solo agrupa,
-reparte y antepone una cabecera estructural (título y fuente) a cada chunk; en el guion se
-suma a la cabecera de la escena, que ya viene en el texto (B5-b).
+Cómo se corta lo decide segmentar.py. Este archivo lee y escribe, cuenta los tokens con el
+tokenizador real del modelo denso y pone delante de cada chunk una cabecera con el título
+y la fuente (y el capítulo, en el libro). La cabecera va dentro de "text" para que la vean
+BM25, el modelo denso, el reranker y el LLM.
 
-Uso, desde la raíz del proyecto:
-    python -m chunking.trocear --config src/config/chunking.toml [--titulo hp1]
+Uso, desde la raíz del proyecto (--config cambia de configuración, p. ej. las variantes
+de tamaño de src/config/experimentos/):
+    uv run python -m chunking.trocear [--config src/config/chunking.toml] [--titulo hp1]
 """
 
 import argparse
 import json
 import statistics
 import sys
-from collections.abc import Callable
 
 from transformers import AutoTokenizer
 
-from chunking.segmentar import Contador, trocear_guion, trocear_libro
+from chunking.segmentar import trocear_guion, trocear_libro
 from comun.archivos import cargar_toml, escribir_jsonl, leer_jsonl, ruta
 
 
-def crear_contador(modelo: str) -> Contador:
-    """contar(texto): tokens del texto según el tokenizador real del modelo denso, sin los dos
-    tokens especiales ([CLS] y [SEP]) que el modelo añade al leerlo."""
+def crear_contador(modelo: str):
+    """Devuelve contar(texto): tokens del texto según el tokenizador del modelo, sin los
+    dos especiales ([CLS] y [SEP]) que el modelo añade al leerlo."""
     tokenizador = AutoTokenizer.from_pretrained(modelo)
     return lambda texto: len(tokenizador.encode(texto, add_special_tokens=False, verbose=False))
 
 
-def _tamanos(chunks: list[dict]) -> dict:
-    """Resumen de tamaños (en tokens) de una lista de chunks."""
-    # Cogemos el num de tokens de cada chunk y los ordenamos de menor a mayor
-    # (Hace falta ordenar para poder sacar el mínimo, el máximo y el percentil 90.)
-    n = sorted(c["meta"]["n_tokens"] for c in chunks)
-    return {
-        "min": n[0], # el chunk más pequeño
-        "mediana": statistics.median(n),  # el valor central (no le afectan los extremos)
-        "media": round(statistics.mean(n)), # el promedio, redondeado a entero
-        "p90": n[int(0.9 * len(n))], # percentil 90: el 90 % de los chunks mide esto o menos
-        "max": n[-1], # el chunk más grande
-    }
-
-
-def _estadisticas(chunks: list[dict], parametros: dict) -> dict:
-    """Construye el diccionario de estadísticas que se guarda en el .json.
- 
-    Calcula por separado las cifras del libro y del guion, y añade los
-    parámetros de configuración usados (así, al probar varias configuraciones,
-    cada archivo de estadísticas dice con qué parámetros se generó).
-    """
-    por_fuente = {} # aquí iremos guardando {"book": {...}, "script": {...}}
-    for fuente in ("book", "script"):
-        # Nos quedamos solo con los chunks de esta fuente (libro o guion)
-        cs = [c for c in chunks if c["source"] == fuente]
-        # si no hay chunks de esta fuente, se salta (evita errores con listas vacías)
-        if not cs:
-            continue
-
-        # Estadísticas comunes a las dos fuentes
-        est = {
-            "chunks": len(cs), # cuántos chunks hay
-            "tokens": _tamanos(cs), # min / mediana / media / p90 / max
-            "chunks_con_solape": sum(1 for c in cs if c["meta"]["overlap_tokens"] > 0), # cuántos chunks empiezan con texto repetido del chunk anterior
-        }
-        if fuente == "script":
-            # Una escena larga se parte en varios chunks, todos con el mismo unit_ids[0].
-            # Con un diccionario {id_escena: n_parts} cada escena cuenta UNA sola vez.
-            escenas = {c["unit_ids"][0]: c["meta"]["n_parts"] for c in cs}
-            # n_parts == 1 -> la escena cupo entera en un solo chunk
-            est["escenas_enteras"] = sum(1 for p in escenas.values() if p == 1)
-            # n_parts > 1  -> la escena hubo que partirla en varios chunks
-            est["escenas_partidas"] = sum(1 for p in escenas.values() if p > 1)
-        else:
-            # Libro: cuántos capítulos distintos hay (un set elimina repetidos)
-            est["capitulos"] = len({c["meta"]["chapter"] for c in cs})
-        por_fuente[fuente] = est
-    
-    # Resultado final: primero los parámetros y luego las cifras de cada fuente
-    return {"parametros": parametros, **por_fuente}
-
-
-def _cabecera(titulo: str, source: str, contexto: str) -> str:
+def cabecera_libro(titulo: str, contexto: str):
     """[HP1 - BOOK - Chapter 4: The Keeper of the Keys]"""
-    return f"[{titulo.upper()} - {source.upper()} - {contexto}]"
+    return f"[{titulo.upper()} - BOOK - {contexto}]"
 
 
-def _cabecera_guion(titulo: str) -> str:
-    """[HP1 - SCRIPT]: solo título y fuente. El lugar y el momento ya los trae la cabecera
-    de la escena, que va justo debajo dentro del texto del chunk."""
+def cabecera_guion(titulo: str):
+    """[HP1 - SCRIPT]. El lugar y el momento ya los da la cabecera de la escena, que va
+    justo debajo dentro del texto."""
     return f"[{titulo.upper()} - SCRIPT]"
 
 
-def _cabecera_estructural(chunk: dict, titulo: str) -> str:
-    """Cabecera común para que el chunk se entienda sin leer los anteriores.
-
-    Libro, por ejemplo: [HP1 - BOOK - Chapter 4: The Keeper of the Keys]
-    Guion: [HP1 - SCRIPT], seguida de la cabecera de la escena.
-
-    En los dos casos sus tokens se descuentan del máximo antes de trocear (ver
-    trocear_titulo), de modo que añadirla después no hace pasar a ningún chunk de 450.
-    """
-    if chunk["source"] == "script":
-        return _cabecera_guion(titulo)
-    contexto = chunk["meta"].get("context", "").strip()
-    if not contexto or chunk["text"].startswith(contexto):
-        return ""
-    return _cabecera(titulo, chunk["source"], contexto)
-
-
-def _anteponer_cabeceras(chunks: list[dict], titulo: str, contar: Callable[[str], int]) -> None:
-    """Añade la cabecera al principio de cada chunk y recalcula sus tokens.
-
-    La cabecera viaja dentro de "text" para que la vean BM25, el modelo denso y el
-    Cross-Encoder. Los ids y el resto de metadatos no cambian.
-    """
+def _anteponer_cabeceras(chunks: list[dict], titulo: str, contar):
+    """Pone la cabecera delante del texto de cada chunk y recalcula sus tokens."""
     for chunk in chunks:
-        cabecera = _cabecera_estructural(chunk, titulo)
-        if not cabecera or chunk["text"].startswith(cabecera):
-            continue
+        if chunk["source"] == "script":
+            cabecera = cabecera_guion(titulo)
+        else:
+            cabecera = cabecera_libro(titulo, chunk["meta"]["context"])
         chunk["text"] = f"{cabecera}\n{chunk['text']}"
         chunk["meta"]["n_tokens"] = contar(chunk["text"])
 
 
-# TROCEAR UN TÍTULO (la función que hace todo el trabajo)
-def trocear_titulo(config: dict, titulo: str) -> None:
-    # Contador de tokens: el tokenizador real del modelo denso, para que "300 tokens" sean
-    # 300 tokens de verdad para el modelo que lee los chunks
-    contar = crear_contador(config["tokens"]["modelo"])
-    
-    # Parámetros de troceado. Cada sección del .toml es un diccionario:
-    # libro  -> objetivo, maximo, solape, minimo
-    # guion  -> lo mismo + corte_en_accion
-    libro, guion = config["libro"], config["guion"]
+def _tamanos(chunks: list[dict]):
+    """Mínimo, mediana, media, percentil 90 y máximo de tokens de los chunks."""
+    n = sorted(c["meta"]["n_tokens"] for c in chunks)
+    return {
+        "min": n[0],
+        "mediana": statistics.median(n),
+        "media": round(statistics.mean(n)),
+        "p90": n[int(0.9 * len(n))],
+        "max": n[-1],
+    }
 
-    # Leer las unidades de entrada (salida de procesar.py)
-    parrafos = leer_jsonl(ruta(config, "unidades", titulo, "book")) # párrafos del libro
-    escenas = leer_jsonl(ruta(config, "unidades", titulo, "script")) # escenas del guion
 
-    # Trocear. Se hacen los dos troceados y se juntan en UNA sola lista de chunks
-    # (el operador + concatena listas). Cada chunk lleva "source" para saber si
-    # es de libro ("book") o de guion ("script")
-    chunks = trocear_libro(
-        parrafos,
-        objetivo=libro["objetivo"], # tokens a los que se intenta cerrar un chunk
-        maximo=libro["maximo"], # tope duro: un chunk no lo supera
-        solape=libro["solape"], # tokens que se repiten del chunk anterior
-        minimo=libro["minimo"], # una cola con menos tokens nuevos se pega al chunk anterior
-        contar=contar,
-        # La cabecera que se antepone luego cuenta dentro del máximo
-        cabecera=lambda contexto: _cabecera(titulo, "book", contexto),
-    ) + trocear_guion(
-        escenas,
-        objetivo=guion["objetivo"],
-        # La cabecera [HP1 - SCRIPT] (y su salto de línea) se antepone luego a cada chunk:
-        # se descuenta ya del máximo para que el chunk final no lo supere
-        maximo=guion["maximo"] - contar(_cabecera_guion(titulo) + "\n"),
-        solape=guion["solape"],
-        minimo=guion["minimo"],
-        corte_en_accion=guion["corte_en_accion"], # preferencia por cortar antes de una acción
-        contar=contar,
-    )
+def _estadisticas(chunks: list[dict], parametros: dict):
+    """Parámetros usados y cifras por fuente: nº de chunks, tamaños, chunks con solape y,
+    según la fuente, capítulos o escenas enteras y partidas."""
+    por_fuente = {}
+    for fuente in ("book", "script"):
+        cs = [c for c in chunks if c["source"] == fuente]
+        if not cs:
+            continue
+        est = {
+            "chunks": len(cs),
+            "tokens": _tamanos(cs),
+            "chunks_con_solape": sum(1 for c in cs if c["meta"]["overlap_tokens"] > 0),
+        }
+        if fuente == "script":
+            partes_por_escena = {c["unit_ids"][0]: c["meta"]["n_parts"] for c in cs}
+            est["escenas_enteras"] = sum(1 for p in partes_por_escena.values() if p == 1)
+            est["escenas_partidas"] = sum(1 for p in partes_por_escena.values() if p > 1)
+        else:
+            est["capitulos"] = len({c["meta"]["chapter"] for c in cs})
+        por_fuente[fuente] = est
+    return {"parametros": parametros, **por_fuente}
 
-    # Comprobación de seguridad: no puede haber dos chunks con el mismo chunk_id,
-    # porque luego el id se usa para identificarlos al indexar
-    ids = [c["chunk_id"] for c in chunks]
-    if len(ids) != len(set(ids)):  # no debería pasar: los ids salen de unit_ids únicos
-        sys.exit(f"{titulo}: hay chunk_id repetidos")
 
-    # B5-b: el texto que se indexa lleva delante título y fuente (y capítulo, en el libro).
-    # Así el reranker entiende pronombres y referencias sin gastar ninguna llamada a un LLM.
-    _anteponer_cabeceras(chunks, titulo, contar)
-
-    # Guardar los chunks en datos/chunks/<titulo>_chunks.jsonl
-    escribir_jsonl(ruta(config, "chunks", titulo), chunks)
-
-    # Guardar las estadísticas
-    # "parametros" = copia de las secciones [tokens], [libro] y [guion] de la configuració
-    parametros = {k: config[k] for k in ("tokens", "libro", "guion")}
-    est = _estadisticas(chunks, parametros)
-    ruta(config, "chunks_estadisticas", titulo).write_text(
-        json.dumps(est, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-
-    # Imprimir un resumen por pantalla, una línea por fuente (libro y guion)
-    for fuente, e in est.items():
-        if fuente == "parametros":
-            continue # "parametros" no es una fuente, no tiene nada que imprimir aquí
-        t = e["tokens"]
-        # Dato extra que depende de la fuente: en el guion, escenas enteras/partidas,
-        # en el libro, número de capítulos
-        extra = (
-            f", {e['escenas_enteras']} escenas enteras y {e['escenas_partidas']} partidas"
-            if fuente == "script"
-            else f", {e['capitulos']} capítulos"
-        )
+def _imprimir_resumen(titulo: str, est: dict):
+    for fuente in ("book", "script"):
+        if fuente not in est:
+            continue
+        e, t = est[fuente], est[fuente]["tokens"]
+        if fuente == "script":
+            extra = f", {e['escenas_enteras']} escenas enteras y {e['escenas_partidas']} partidas"
+        else:
+            extra = f", {e['capitulos']} capítulos"
         print(
             f"{titulo}/{fuente}: {e['chunks']} chunks{extra}; tokens "
             f"min {t['min']}, mediana {t['mediana']}, media {t['media']}, p90 {t['p90']}, max {t['max']}; "
@@ -205,17 +108,50 @@ def trocear_titulo(config: dict, titulo: str) -> None:
         )
 
 
-def main() -> None:
+def trocear_titulo(config: dict, titulo: str):
+    """Trocea el libro y el guion de un título y guarda los chunks y sus estadísticas."""
+    contar = crear_contador(config["tokens"]["modelo"])
+    libro, guion = config["libro"], config["guion"]
+
+    chunks = trocear_libro(
+        leer_jsonl(ruta(config, "unidades", titulo, "book")),
+        objetivo=libro["objetivo"],
+        maximo=libro["maximo"],
+        solape=libro["solape"],
+        minimo=libro["minimo"],
+        contar=contar,
+        cabecera=lambda contexto: cabecera_libro(titulo, contexto),
+    ) + trocear_guion(
+        leer_jsonl(ruta(config, "unidades", titulo, "script")),
+        objetivo=guion["objetivo"],
+        # La cabecera [HP1 - SCRIPT] y su salto de línea se ponen después: se descuentan ya
+        maximo=guion["maximo"] - contar(cabecera_guion(titulo) + "\n"),
+        solape=guion["solape"],
+        minimo=guion["minimo"],
+        corte_en_accion=guion["corte_en_accion"],
+        contar=contar,
+    )
+
+    ids = [c["chunk_id"] for c in chunks]
+    if len(ids) != len(set(ids)):
+        sys.exit(f"{titulo}: hay chunk_id repetidos")
+    _anteponer_cabeceras(chunks, titulo, contar)
+
+    escribir_jsonl(ruta(config, "chunks", titulo), chunks)
+    est = _estadisticas(chunks, {k: config[k] for k in ("tokens", "libro", "guion")})
+    ruta(config, "chunks_estadisticas", titulo).write_text(
+        json.dumps(est, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    _imprimir_resumen(titulo, est)
+
+
+def main():
     parser = argparse.ArgumentParser(description="Divide párrafos y escenas en chunks.")
     parser.add_argument("--config", default="src/config/chunking.toml")
     parser.add_argument("--titulo", default=None, help="Solo este título (por defecto, todos los de la configuración)")
     args = parser.parse_args()
-    config = cargar_toml(args.config) # Cargamos la configuración
-
-    titulos = [args.titulo] if args.titulo else config["titulos"]
-    # Si se pasó --titulo, se procesa solo ese
-    # si no, todos los de config["titulos"]
-    for titulo in titulos:
+    config = cargar_toml(args.config)
+    for titulo in [args.titulo] if args.titulo else config["titulos"]:
         trocear_titulo(config, titulo)
 
 
