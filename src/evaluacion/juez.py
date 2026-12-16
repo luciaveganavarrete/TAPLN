@@ -85,7 +85,9 @@ mention, ignore them unless they contradict the reference.
 2. Ignore wording, order, length and style. Only the facts matter.
 3. Verdict (there is no middle option):
    - "correcta": the system answer contains all the essential facts of the reference and \
-nothing in it contradicts the reference. 
+nothing in it contradicts the reference. Essential facts are the ones the QUESTION asks \
+for (if it asks who and why, both parts). Details of the reference that the question does \
+not ask for are context: missing them does not make the answer incorrect.
    - "incorrecta": anything else. It misses at least one essential fact, it mixes a \
 correct fact with a wrong one, it contradicts the reference, or it answers a different \
 question.
@@ -105,11 +107,29 @@ Rules:
 2. A claim is SUPPORTED only if the passages state it or it follows directly from them. A \
 claim that is true in Harry Potter but does not appear in the passages is NOT supported: \
 it comes from the model's memory.
-3. Ignore style, hedging and anything that is not a factual claim.
-4. Verdict (there is no middle option):
+3. Check every specific detail of a claim separately: who does it, to whom, in what \
+order, where, how and why. A claim is NOT supported if the passages describe the same \
+scene but give a different person, a different order of events or no reason. Being \
+plausible, or fitting the scene, is not enough.
+4. Reasons and motives ("so that...", "because...") must be in the passages. If the \
+answer explains why something happened and the passages only show that it happened, the \
+explanation is NOT supported.
+5. Ignore style, hedging and anything that is not a factual claim.
+6. Verdict (there is no middle option):
    - "fiel": every factual claim is supported by the passages.
    - "no_fiel": at least one factual claim is not supported by the passages, or it \
 contradicts them.
+
+Example (invented, only to show the format):
+PASSAGES:
+Tom hands Anna a key. TOM: Open the door.
+
+ANSWER:
+Anna hands Tom a key so that he can leave.
+
+{"unsupported": "Anna hands Tom a key (the passages say Tom hands it to Anna); the reason \
+'so that he can leave' is not in the passages", "reason": "Cambia quién da la llave e \
+inventa el motivo.", "verdict": "no_fiel"}
 
 Reply with ONLY a JSON object, in this order:
 {"unsupported": "<the claims that are not supported, or \\"none\\">", "reason": "<one short sentence, in Spanish>", "verdict": "fiel" | "no_fiel"}"""
