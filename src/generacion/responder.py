@@ -1,6 +1,6 @@
 """Responder una pregunta con RAG: buscar chunks, montar el prompt, llamar al LLM, validar citas.
 
-FLUJO (contrato I4 del plan: answer(question, config) -> {answer, contexts, citations})
+FLUJO
     1. BuscadorHibrido.buscar_pregunta (busqueda/buscar.py) devuelve los mejores chunks
        del libro y del guion por separado. La reformulación de la pregunta y los filtros
        de título, capítulo o escena son cosa de la búsqueda: aquí solo se reciben los

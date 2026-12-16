@@ -1,4 +1,4 @@
-"""Reformulación de la pregunta con un LLM ANTES de buscar (experimento E16 del plan).
+"""Reformulación de la pregunta con un LLM ANTES de buscar.
 
 IDEA
     El buscador (BM25 + bge-base + RRF, y opcionalmente el cross-encoder) no entiende la

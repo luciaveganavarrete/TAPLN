@@ -7,7 +7,7 @@ Se resuelven por regla, sin llamar al LLM:
     - respondible y el sistema se abstiene         -> correctitud "incorrecta"
     - no respondible: correcta si se abstiene, incorrecta si contesta
     - contesta pero no cita ningún pasaje          -> fidelidad "no_fiel"
-Criterios y casos límite: doc/guia-anotacion.md.
+Criterios y casos límite: src/evaluacion/guia-anotacion.md.
 
 SUBCOMANDOS (desde la raíz del proyecto; en Colab, `python` en vez de `uv run python`)
     responder  Responde el test set con el sistema actual (JSONL, se reanuda si se corta).
@@ -262,7 +262,7 @@ def texto_para_anotar(qids: list[str], respuestas: dict[str, dict], test: dict[s
     lineas = [
         "# Anotación a ciegas para validar el juez", "",
         "Rellena `anotar_<tu nombre>.csv` (columnas `correctitud` y `fidelidad`). NO mires lo que dice el juez.",
-        "Etiquetas: correctitud `c`/`i` (correcta / incorrecta) y fidelidad `f`/`n` (fiel / no_fiel). Criterios completos: `doc/guia-anotacion.md`.", "", "---", "",
+        "Etiquetas: correctitud `c`/`i` (correcta / incorrecta) y fidelidad `f`/`n` (fiel / no_fiel). Criterios completos: `src/evaluacion/guia-anotacion.md`.", "", "---", "",
     ]
     for numero, qid in enumerate(qids, 1):
         registro, respuesta = test[qid], respuestas[qid]
