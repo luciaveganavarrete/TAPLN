@@ -1,62 +1,33 @@
-"""Reformulación de la pregunta con un LLM ANTES de buscar.
+"""Reformulación opcional de la pregunta con un LLM, ANTES de buscar.
 
-IDEA
-    El buscador (BM25 + bge-base + RRF, y opcionalmente el cross-encoder) no entiende la
-    pregunta como la entiende una persona: BM25 solo casa palabras exactas y bge-base
-    compara significados de frases. Esta capa pone un LLM delante que reescribe la
-    pregunta para que le "guste" más a esos buscadores:
+BM25 solo encuentra palabras exactas y el denso compara el significado de frases. Un LLM
+reescribe la pregunta para esos buscadores; solo cambia el texto con el que se busca, y
+el LLM que responde recibe siempre la pregunta original. Está desactivada por defecto
+([reformulacion] activa de recuperacion.toml) y la llama BuscadorHibrido.buscar_pregunta.
 
-        pregunta original --> LLM reformulador --> consulta reformulada --> buscador
-                                                                              |
-                          respuesta <-- LLM generador <-- prompt con chunks <-+
+Variantes del prompt ([reformulacion] variante):
+    conservadora  solo arregla erratas, jerga y abreviaturas; si la pregunta está bien
+                  escrita la deja exactamente igual, y no añade nada.
+    expandida     además añade unas pocas palabras clave (sinónimos, nombres que la
+                  pregunta da por supuestos), apoyándose en lo que el LLM sabe de la saga.
+Cómo se entrega al buscador ([reformulacion] combinar):
+    reemplazar    solo la reformulación.
+    concatenar    pregunta original + reformulación, por si el LLM pierde un nombre propio.
 
-    Es un paso de la BÚSQUEDA: solo cambia el texto con el que se busca. El LLM que
-    responde recibe siempre la pregunta original. Lo llama BuscadorHibrido.buscar_pregunta
-    (busqueda/buscar.py) y se configura en [reformulacion] de recuperacion.toml.
+Si la salida del LLM no sirve (vacía o demasiado larga, señal de que está respondiendo),
+se busca con la pregunta original y se anota el motivo. Si Ollama no responde, el error
+se propaga: si no, se mediría como «reformulación» una búsqueda con la pregunta original.
 
-    Es OPCIONAL y está apagada por defecto ([reformulacion] activa = false): con ella
-    apagada el sistema se comporta exactamente como antes (ese es el baseline con el
-    que se compara).
-
-DOS VARIANTES DEL PROMPT (se comparan en el experimento)
-    conservadora  Solo arregla las preguntas mal escritas: erratas, jerga y abreviaturas.
-                  Las que están bien las deja EXACTAMENTE igual, y no cambia ninguna palabra
-                  correcta por un sinónimo. NO añade datos que no estén en la pregunta.
-    expandida     Lo anterior, más unas pocas palabras clave (sinónimos, nombres que la
-                  pregunta implica, vocabulario típico del libro o del guion). Puede
-                  ayudar a BM25, pero se apoya en lo que el LLM sabe de Harry Potter.
-
-DOS FORMAS DE ENTREGAR LA CONSULTA AL BUSCADOR ([reformulacion] combinar)
-    reemplazar    El buscador recibe SOLO la reformulación.
-    concatenar    Recibe "pregunta original + reformulación". Protege contra el caso en
-                  que el LLM se deja un nombre propio importante por el camino.
-
-SI EL LLM FALLA
-    Si devuelve algo inservible (vacío, demasiado largo, una explicación...) se usa la
-    pregunta original y se anota el motivo en `motivo_fallback`, para poder contar en la
-    evaluación cuántas veces ocurrió. Si Ollama está apagado NO se silencia: se propaga
-    ErrorLLM, para no medir "reformulación" cuando en realidad se midió el baseline.
-
-NOTA SOBRE EL MODELO
-    El modelo de Ollama se indica en [reformulacion] modelo. Conviene que sea el mismo que
-    el que responde ([ollama] modelo de generacion.toml): si son distintos, Ollama tiene
-    que cargar los dos en memoria. Por lo mismo, el tamaño de contexto es el de llm.py por
-    defecto (8192), igual que el del generador: Ollama recarga el modelo cada vez que
-    cambia. El cliente (comun/llm.py) guarda cada reformulación en la caché de disco, así
-    que repetir una evaluación no vuelve a llamar al LLM.
+Conviene usar el mismo modelo que responde ([ollama] modelo de generacion.toml) y el
+contexto por defecto del cliente: si no, Ollama tiene que cargar otro modelo o recargarlo.
+Cada reformulación se guarda en la caché del LLM (comun/llm.py).
 """
-
-from __future__ import annotations
 
 import re
 import sys
 from dataclasses import dataclass
 
 from comun.llm import generar
-
-# =============================================================================
-# PROMPTS
-# =============================================================================
 
 _BASE = """You rewrite user questions so that a search engine can find the right passages in \
 the Harry Potter books and films. The passages come from two sources: the NOVEL \
@@ -117,13 +88,9 @@ VARIANTES: dict[str, str] = {
 FORMAS_COMBINAR = ("reemplazar", "concatenar")
 
 
-# =============================================================================
-# PARÁMETROS
-# =============================================================================
-
 @dataclass(frozen=True)
 class ParametrosReformulacion:
-    """Configuración resuelta de [reformulacion] de recuperacion.toml."""
+    """[reformulacion] de recuperacion.toml, ya validada."""
 
     activa: bool
     variante: str
@@ -133,9 +100,8 @@ class ParametrosReformulacion:
     max_palabras: int
 
     @classmethod
-    def desde_config(cls, config: dict) -> "ParametrosReformulacion":
-        """Lee [reformulacion] y falla con un mensaje claro si un valor no es válido: una
-        errata en `variante` no debe pasar en silencio."""
+    def desde_config(cls, config: dict):
+        """Para con un mensaje claro si `variante` o `combinar` no son válidos."""
         seccion = config["reformulacion"]
         parametros = cls(
             activa=bool(seccion["activa"]),
@@ -168,10 +134,6 @@ class Reformulacion:
     desde_cache: bool = False
 
 
-# =============================================================================
-# LIMPIEZA DE LA SALIDA DEL LLM (lógica pura, sin red)
-# =============================================================================
-
 # Etiquetas que algunos modelos escriben delante a pesar de la instrucción.
 _ETIQUETA = re.compile(
     r"^\s*(?:rewritten(?:\s+(?:question|query))?|question|query|output|answer)\s*:\s*",
@@ -180,12 +142,10 @@ _ETIQUETA = re.compile(
 _ADORNOS = "\"'`*_“”‘’ \t"
 
 
-def limpiar_salida(texto: str, max_palabras: int) -> tuple[str, str | None]:
-    """Convierte la salida bruta del LLM en una consulta limpia.
-
-    Devuelve (consulta, motivo_fallback). Si no se puede usar, consulta = "" y el motivo
-    dice por qué. Coge la primera línea que no sea una introducción ("Here is ...:").
-    """
+def limpiar_salida(texto: str, max_palabras: int):
+    """Salida del LLM -> (consulta, motivo). Coge la primera línea que no sea una
+    introducción ("Here is ...:") y le quita etiquetas y comillas. Si no sirve, la
+    consulta es "" y el motivo dice por qué ("vacia" o "demasiado_larga")."""
     lineas = [linea.strip() for linea in texto.splitlines() if linea.strip()]
     elegida = next((linea for linea in lineas if not linea.endswith(":")), "")
 
@@ -199,32 +159,26 @@ def limpiar_salida(texto: str, max_palabras: int) -> tuple[str, str | None]:
     return elegida, None
 
 
-def combinar_consulta(original: str, reformulada: str, forma: str) -> str:
+def combinar_consulta(original: str, reformulada: str, forma: str):
     """Texto final que recibe el buscador."""
     if forma == "concatenar":
         return f"{original.strip()} {reformulada}"
     return reformulada
 
 
-# =============================================================================
-# EL REFORMULADOR
-# =============================================================================
-
 class Reformulador:
-    """Reformula preguntas con el LLM. Un objeto por configuración."""
+    """Reformula preguntas con el LLM, con unos parámetros fijos."""
 
     def __init__(self, parametros: ParametrosReformulacion):
         self.parametros = parametros
-        # Lo que necesita el cliente de Ollama (comun/llm.py): el modelo y el tope de
-        # tokens. El resto (temperatura 0, num_ctx, caché...) son los valores por defecto
-        # del cliente (ver la nota del módulo).
+        # Solo el modelo y el tope de tokens: el resto, los valores por defecto del cliente
         self.config_llm = {
             "ollama": {"modelo": parametros.modelo},
             "llm": {"max_tokens": parametros.max_tokens},
         }
         self.sistema = VARIANTES[parametros.variante]
 
-    def reformular(self, pregunta: str) -> Reformulacion:
+    def reformular(self, pregunta: str):
         """Reformula una pregunta. Propaga ErrorLLM si el modelo no responde."""
         p = self.parametros
         respuesta = generar(self.sistema, f"Question: {pregunta.strip()}\nRewritten:", self.config_llm)
