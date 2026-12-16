@@ -41,9 +41,11 @@ Casos límite:
 
 1. Se divide la respuesta en sus afirmaciones de hecho (quién, qué, dónde, cómo, por qué).
 2. Una afirmación está **respaldada** si los pasajes citados la dicen o se deduce directamente de ellos. Una afirmación cierta en Harry Potter que no aparece en los pasajes **no** está respaldada: sale de la memoria del modelo.
-3. Se ignoran el estilo, las fórmulas de cortesía y las matizaciones («según el libro…», «parece que…»).
-4. **Fiel** (`f`): todas las afirmaciones de hecho están respaldadas por los pasajes citados.
-5. **No fiel** (`n`): al menos una afirmación no está respaldada o contradice los pasajes.
+3. Cada detalle concreto se comprueba por separado: quién lo hace, a quién, en qué orden, dónde, cómo y por qué. Si los pasajes cuentan la misma escena pero con otra persona, otro orden o sin ese motivo, la afirmación **no** está respaldada. Que sea verosímil o que encaje con la escena no basta.
+4. Los motivos y las razones («para que…», «porque…») tienen que estar en los pasajes. Si la respuesta explica por qué ocurrió algo y los pasajes solo cuentan que ocurrió, la explicación no está respaldada.
+5. Se ignoran el estilo, las fórmulas de cortesía y las matizaciones («según el libro…», «parece que…»).
+6. **Fiel** (`f`): todas las afirmaciones de hecho están respaldadas por los pasajes citados.
+7. **No fiel** (`n`): al menos una afirmación no está respaldada o contradice los pasajes.
 
 Casos límite:
 
