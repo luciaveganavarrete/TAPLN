@@ -50,7 +50,7 @@ modo = "una_llamada"
 # Chunks que se mandan al LLM de CADA fuente (libro y guion), tomados de su propio
 # ranking híbrido. Con 8 son 16 fragmentos de ~300 tokens, unos 5.000 tokens por pregunta.
 # Subirlo da más información al modelo, pero también más ruido y más tokens. Se elige antes
-# de la fase B con la curva de Recall@k de la fase A (ver doc/experimentos.md).
+# de la fase B con la curva de Recall@k de la fase A (ver src/evaluacion/experimentos.md).
 por_source = 10
 
 # Configuración de la recuperación (índices, k del RRF...).

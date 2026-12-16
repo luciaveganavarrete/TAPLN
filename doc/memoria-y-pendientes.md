@@ -41,11 +41,8 @@ El cómo funciona cada pieza ya está en el código y en el README. Aquí solo q
 
 ## 1.4 Código
 
-- [ ] `tests/test_metricas.py` importa `prueba_signos`, que ya no existe en `metricas.py`.
-- [ ] `pyproject.toml`: falta `evaluacion` en `module-name`.
-- [ ] README: quitar «palabras × 1,5» (ahora se usa el tokenizador real), la mención a `colab_evaluacion.ipynb` y la lista de tests, que solo nombra uno.
 - [ ] Revisar las citas si la fidelidad del juez sale baja.
-- [ ] Notebooks (los gestiona el compañero): citan `doc/guia-anotacion.md`, que ahora está en `src/evaluacion/guia-anotacion.md`.
+- [ ] Notebooks (los gestiona el compañero): citan `doc/guia-anotacion.md`, que ahora está en `src/evaluacion/guia-anotacion.md`, y `colab_juez*` copian el test set a `evaluacion/testset/testset.jsonl` en vez de `src/evaluacion/testset.jsonl`.
 
 ## 1.5 Entrega (checklist del enunciado)
 
