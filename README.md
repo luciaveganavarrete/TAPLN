@@ -101,7 +101,7 @@ si cambian los PDFs.
 ### Paso 2. Limpiar y segmentar
 
 ```bash
-uv run python -m ingesta.procesar --config src/config/ingesta.toml
+uv run python -m ingesta.procesar
 ```
 
 Repetirlo cada vez que se cambie `libro.py`, `guion.py`, `utilidades.py`.

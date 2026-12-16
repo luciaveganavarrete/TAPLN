@@ -6,10 +6,9 @@ escribe en datos/procesado/:
     del libro o una escena del guion: {unit_id, title, source, chapter|scene, text, meta};
   - <titulo>_book.txt y <titulo>_script.txt: lo mismo en texto plano, para revisarlo;
   - <titulo>_estadisticas.json: recuentos para comprobar que la segmentación salió bien.
-El texto no se corrige: solo se estructura.
 
 Uso, desde la raíz del proyecto:
-    uv run python -m ingesta.procesar [--config src/config/ingesta.toml] [--titulo hp1]
+    uv run python -m ingesta.procesar [--titulo hp1]
 """
 
 import argparse
@@ -18,10 +17,10 @@ import json
 from comun.archivos import cargar_toml, escribir_jsonl, fuentes_por_titulo, leer_jsonl, ruta
 from ingesta.guion import componer_escenas, extraer_elementos
 from ingesta.libro import segmentar_libro
-from ingesta.utilidades import numero_escena
+from ingesta.utilidades import CONFIG_INGESTA, numero_escena
 
 
-def procesar_libro(config: dict, fuente: dict) -> tuple[list[dict], dict]:
+def procesar_libro(config: dict, fuente: dict):
     """Libro -> una unidad por párrafo. Devuelve (unidades, estadísticas)."""
     titulo = fuente["titulo"]
     unidades, est = segmentar_libro(leer_jsonl(ruta(config, "crudo", titulo, "book")), fuente, titulo)
@@ -29,7 +28,7 @@ def procesar_libro(config: dict, fuente: dict) -> tuple[list[dict], dict]:
     return unidades, est
 
 
-def procesar_guion(config: dict, fuente: dict) -> tuple[list[dict], dict]:
+def procesar_guion(config: dict, fuente: dict):
     """Guion -> una unidad por escena. Devuelve (unidades, estadísticas).
 
     Las estadísticas comprueban que no se ha perdido nada: los saltos de numeración (el
@@ -55,12 +54,11 @@ def procesar_guion(config: dict, fuente: dict) -> tuple[list[dict], dict]:
 PROCESADORES = {"book": procesar_libro, "script": procesar_guion}
 
 
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser(description="Segmenta libro y guion en unidades.")
-    parser.add_argument("--config", default="src/config/ingesta.toml")
     parser.add_argument("--titulo", default=None, help="Solo este título (por defecto, todos)")
     args = parser.parse_args()
-    config = cargar_toml(args.config)
+    config = cargar_toml(CONFIG_INGESTA)
 
     for titulo, por_tipo in fuentes_por_titulo(config, args.titulo).items():
         estadisticas = {}

@@ -18,7 +18,7 @@ def main() -> None:
 
     # 2. Limpiando y segmentando el texto en unidades lógicas
     print("\n--- Paso 2: Limpiando y segmentando ---")
-    ejecutar(["uv", "run", "python", "-m", "ingesta.procesar", "--config", "src/config/ingesta.toml"])
+    ejecutar(["uv", "run", "python", "-m", "ingesta.procesar"])
 
     # 3. Troceando las unidades en chunks optimizados
     print("\n--- Paso 3: Troceando en chunks ---")

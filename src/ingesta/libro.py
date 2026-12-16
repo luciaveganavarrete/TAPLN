@@ -22,14 +22,14 @@ _CAPITULO = re.compile(r"CHAPTER\s*\d+", re.IGNORECASE)
 _SEPARADOR = re.compile(r"(\*\s*)+")
 
 
-def _avanzar(parrafos: list[dict], j: int, sigue) -> int:
+def _avanzar(parrafos: list[dict], j: int, sigue):
     """Primer índice desde j cuyo párrafo no cumple `sigue`."""
     while j < len(parrafos) and sigue(parrafos[j]):
         j += 1
     return j
 
 
-def _fin_de_verso(parrafos: list[dict], inicio: int, fin: int) -> int:
+def _fin_de_verso(parrafos: list[dict], inicio: int, fin: int):
     """Fin de un bloque sin hueco de cierre: si su primera línea abre comillas, llega hasta
     la línea que las cierra (un verso); si no, el bloque es solo su primera línea."""
     primera = parrafos[inicio]["lineas"][0]
@@ -39,7 +39,7 @@ def _fin_de_verso(parrafos: list[dict], inicio: int, fin: int) -> int:
     return inicio + 1 if cierre is None else cierre + 1
 
 
-def _unir_bloques(parrafos: list[dict], conf: dict) -> tuple[list[dict], int]:
+def _unir_bloques(parrafos: list[dict], conf: dict):
     """Une en una sola unidad los bloques que no son prosa. Devuelve (párrafos, nº de bloques).
 
     En el PDF cada línea de una lista, carta o verso va sangrada o centrada, así que sale
@@ -51,13 +51,13 @@ def _unir_bloques(parrafos: list[dict], conf: dict) -> tuple[list[dict], int]:
     """
     hueco_min, x0_centrada = conf["hueco_bloque"], conf["sangria_parrafo"][1]
 
-    def una_linea(p: dict) -> bool:
+    def una_linea(p: dict):
         return len(p["lineas"]) == 1
 
-    def centrada(p: dict) -> bool:
+    def centrada(p: dict):
         return una_linea(p) and p["x0"] > x0_centrada
 
-    def tras_hueco(p: dict) -> bool:
+    def tras_hueco(p: dict):
         # p["hueco"]: distancia a la línea anterior (None si es la primera de la página)
         return p["hueco"] is not None and p["hueco"] >= hueco_min
 
@@ -81,7 +81,7 @@ def _unir_bloques(parrafos: list[dict], conf: dict) -> tuple[list[dict], int]:
     return salida, bloques
 
 
-def segmentar_libro(paginas: list[dict], conf: dict, titulo: str) -> tuple[list[dict], dict]:
+def segmentar_libro(paginas: list[dict], conf: dict, titulo: str):
     """Divide el libro en capítulos y párrafos. Devuelve (unidades, estadísticas).
 
     Recorre las líneas en orden con un párrafo «abierto» al que se suman líneas:

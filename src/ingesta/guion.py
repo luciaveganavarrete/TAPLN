@@ -30,7 +30,7 @@ _CERO_OCR = re.compile(r"(?<=[A-Z])0|0(?=[A-Z])")  # "R0N" -> "RON" (solo pegado
 _TIPOS_MULTILINEA = ("accion", "dialogo", "acotacion")
 
 
-def _tipo_linea(x0: float, conf: dict) -> str:
+def _tipo_linea(x0: float, conf: dict):
     """Tipo de una línea según su sangría. Fuera de todos los rangos: 'transicion' si está
     muy a la derecha ("CUT TO:") y si no 'otro'."""
     for tipo in ("numero_escena", "accion", "dialogo", "acotacion", "personaje"):
@@ -40,7 +40,7 @@ def _tipo_linea(x0: float, conf: dict) -> str:
     return "transicion" if x0 >= conf["transicion_min"] else "otro"
 
 
-def _partir_cabecera(cabecera: str) -> dict:
+def _partir_cabecera(cabecera: str):
     """'INT. HOGWARTS - GREAT HALL - NIGHT' -> {int_ext: INT, location: HOGWARTS - GREAT HALL, time: NIGHT}."""
     m = re.match(r"^(INT|EXT)[\./]\s*(.*)$", cabecera)
     resto = m.group(2) if m else cabecera
@@ -52,7 +52,7 @@ def _partir_cabecera(cabecera: str) -> dict:
     return {"int_ext": m.group(1) if m else "", "location": lugar, "time": momento}
 
 
-def personajes_de(cue: str) -> list[str]:
+def personajes_de(cue: str):
     """Nombres normalizados para meta.characters: 'HARRY/RON (O.S.)' -> ['HARRY', 'RON'].
 
     Quita (O.S.), (V.O.) y (CONT'D), separa los nombres que hablan a la vez ("/"), quita la
@@ -66,7 +66,7 @@ def personajes_de(cue: str) -> list[str]:
     return nombres
 
 
-def extraer_elementos(paginas: list[dict], conf: dict) -> tuple[list[dict], dict]:
+def extraer_elementos(paginas: list[dict], conf: dict):
     """Recorre el guion y devuelve (elementos, estadísticas).
 
     Cada elemento es {scene, type, text, page}, en el orden del guion. Se salta la portada
@@ -132,7 +132,7 @@ def extraer_elementos(paginas: list[dict], conf: dict) -> tuple[list[dict], dict
     return elementos, est
 
 
-def componer_escenas(elementos: list[dict], titulo: str) -> tuple[list[dict], list[tuple[str, str]]]:
+def componer_escenas(elementos: list[dict], titulo: str):
     """Agrupa los elementos por escena y monta una unidad por escena.
 
     La acotación se pone delante del diálogo que la sigue. Si no la sigue un diálogo (un
