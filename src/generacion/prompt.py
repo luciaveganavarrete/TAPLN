@@ -1,38 +1,20 @@
-"""Construcción del prompt y validación de las citas (lógica pura: sin red ni archivos).
+"""Prompts de la generación y revisión de la respuesta (sin red ni archivos).
 
-QUÉ HACE
-    Convierte la pregunta y los chunks recuperados en el mensaje que se manda al LLM,
-    y después comprueba qué chunks cita la respuesta.
+Dos estrategias, que elige responder.py con [estrategia] modo de generacion.toml:
 
-DOS ESTRATEGIAS, UN PROMPT PARA CADA UNA
-    El sistema puede responder de dos maneras. Las dos se conservan: "una_llamada" es la de
-    partida y es contra la que se compara "por_fuente". Quien elige una u otra es
-    generacion/responder.py.
+    una_llamada  construir_prompt: una llamada que ve los pasajes del libro y del guion.
+    por_fuente   construir_prompt_fuente: una llamada por fuente, que solo ve sus pasajes
+                 y no puede atribuir a una fuente un dato de la otra.
+                 construir_prompt_conclusion: una tercera llamada que escribe la respuesta
+                 final con las dos respuestas, sin ver los pasajes.
 
-    "una_llamada" (la original)
-        construir_prompt(pregunta, chunks_libro, chunks_guion)
-        UNA llamada al LLM, que ve a la vez los pasajes del libro y los del guion.
+Las dos comparten las reglas 1-4 palabra por palabra, la forma de presentar los pasajes y
+el recordatorio final, para que lo único que cambie entre ellas sea lo que ve el modelo.
+Los ejemplos usan personajes e ids inventados (Anna, Tom, hp1:book:ch99:c99): si el
+modelo copia un id, validar_citas lo marca como inventado.
 
-    "por_fuente" (la nueva)
-        construir_prompt_fuente(pregunta, "book", chunks_libro)    -> llamada 1
-        construir_prompt_fuente(pregunta, "script", chunks_guion)  -> llamada 2
-        Cada llamada ve UNA sola fuente, así que no puede atribuir a una fuente un dato de
-        la otra.
-        construir_prompt_conclusion(pregunta, respuesta_libro, respuesta_guion) -> llamada 3
-        Escribe la respuesta final a partir de las dos respuestas, sin ver los pasajes, con
-        el mismo planteamiento que "una_llamada": responde a lo que pide la pregunta y solo
-        compara libro y película si la pregunta los compara. Si no responde ninguna fuente,
-        es ella quien tiene que responder la frase de abstención.
-
-    Las dos comparten las reglas 1-4 (las mismas palabras), la forma de presentar los
-    pasajes (formatear_bloque), el recordatorio final y la revisión de las citas.
-
-QUÉ HAY EN ESTE ARCHIVO, EN ORDEN
-    1. Piezas comunes a las dos estrategias
-    2. Estrategia "una_llamada": PROMPT_SISTEMA y construir_prompt
-    3. Estrategia "por_fuente": PROMPT_FUENTE, EJEMPLO_FUENTE y construir_prompt_fuente
-       (llamadas 1 y 2); PROMPT_CONCLUSION y construir_prompt_conclusion (llamada 3)
-    4. Revisión de la respuesta: extraer_citas, validar_citas y es_abstencion
+OJO: el texto de los prompts forma parte de la clave de la caché del LLM. Cambiar una
+coma invalida las respuestas guardadas y los experimentos ya hechos con él.
 """
 
 from dataclasses import dataclass
@@ -40,13 +22,12 @@ from dataclasses import dataclass
 from comun.chunks import PATRON_CHUNK_ID
 
 
-# =============================================================================
-# 1. PIEZAS COMUNES A LAS DOS ESTRATEGIAS
-# =============================================================================
+# --- Piezas comunes ----------------------------------------------------------------------
 
 FRASE_ABSTENCION = "The context does not contain the answer."
 
-# Se repite al final del mensaje del usuario, justo antes de "Answer:".
+# Va al final del mensaje del usuario, justo antes de "Answer:": en las pruebas, las reglas
+# que solo estaban en el mensaje de sistema no siempre se cumplían.
 RECORDATORIO = (
     "Remember: use only the passages above, include each item they explicitly present as "
     "an answer (but not items that are only mentioned), and cite the id of the passage in "
@@ -56,14 +37,14 @@ RECORDATORIO = (
 
 @dataclass(frozen=True)
 class Prompt:
-    """Mensaje para el LLM, dividido como lo esperan las APIs: sistema y usuario."""
+    """Mensaje de sistema y mensaje de usuario."""
 
     sistema: str
     usuario: str
 
 
-def formatear_bloque(titulo: str, chunks: list[dict]) -> str:
-    """Un bloque de contexto: cabecera y un fragmento por chunk, con su id delante."""
+def formatear_bloque(titulo: str, chunks: list[dict]):
+    """Bloque de pasajes de una fuente, cada uno con su id delante."""
     if not chunks:
         return f"=== {titulo} passages ===\n(no relevant passages found)"
 
@@ -71,9 +52,7 @@ def formatear_bloque(titulo: str, chunks: list[dict]) -> str:
     return f"=== {titulo} passages ===\n" + "\n\n".join(fragmentos)
 
 
-# =============================================================================
-# 2. ESTRATEGIA "una_llamada" (la original): libro y guion en el mismo prompt
-# =============================================================================
+# --- Estrategia una_llamada --------------------------------------------------------------
 
 PROMPT_SISTEMA = f"""You answer questions about the Harry Potter books and films \
 using ONLY the context passages provided by the user. There are two kinds of passages: \
@@ -110,13 +89,8 @@ Question: What does Anna give Tom?
 Answer: Anna gives Tom a red scarf [hp1:book:ch99:c99] and a blue hat [hp1:script:sc999:c99]."""
 
 
-def construir_prompt(
-    pregunta: str,
-    chunks_book: list[dict],
-    chunks_script: list[dict],
-) -> Prompt:
-    """Prompt de la estrategia "una_llamada": los pasajes del libro y los del guion en un
-    mismo mensaje. Cada chunk es un dict con al menos `chunk_id` y `text`."""
+def construir_prompt(pregunta: str, chunks_book: list[dict], chunks_script: list[dict]):
+    """Prompt de una_llamada. Cada chunk necesita `chunk_id` y `text`."""
     contexto = (
         formatear_bloque("BOOK", chunks_book)
         + "\n\n"
@@ -131,14 +105,10 @@ def construir_prompt(
     )
 
 
-# =============================================================================
-# 3. ESTRATEGIA "por_fuente" (la nueva): un prompt con UNA sola fuente
-# =============================================================================
+# --- Estrategia por_fuente: llamadas 1 y 2 -----------------------------------------------
 
-# Las reglas 1-4 son las MISMAS que en PROMPT_SISTEMA, palabra por palabra: así la única
-# diferencia entre las dos estrategias es que el modelo vea una fuente o las dos. No lleva
-# la regla 5 de PROMPT_SISTEMA (cuándo comparar libro y guion) porque aquí solo hay una fuente.
-# Los huecos {…} se rellenan en construir_prompt_fuente.
+# Reglas 1-4 iguales a PROMPT_SISTEMA. No lleva la de comparar libro y guion porque solo ve
+# una fuente. Los huecos {…} se rellenan en construir_prompt_fuente.
 PROMPT_FUENTE = """You answer questions about the Harry Potter books and films \
 using ONLY the {nombre} passages provided by the user. Passage ids start with the title \
 code: hp1, hp2 and hp3 are the first, second and third book and film of the series.
@@ -164,11 +134,8 @@ Example (invented, only to show the format):
 Question: What does Anna give Tom?
 Answer: Anna gives Tom {respuesta}."""
 
-# El ejemplo de cada fuente tiene dos pasajes y dos respuestas, como el de PROMPT_SISTEMA,
-# para enseñar la regla 3 (no quedarse en la primera respuesta). Con un solo pasaje, al
-# probar, la llamada se quedaba en un regalo (el búho) y se dejaba la tarta.
-# Los ids no existen en el corpus: si el modelo los copia, validar_citas los marca como
-# inventados.
+# Dos pasajes y dos respuestas por ejemplo, para enseñar la regla 3: con uno solo, la
+# llamada se quedaba en el primer regalo (el búho) y se dejaba la tarta.
 EJEMPLO_FUENTE = {
     "book": {
         "nombre": "BOOK (the novel)",
@@ -185,18 +152,14 @@ EJEMPLO_FUENTE = {
 }
 
 
-def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]) -> Prompt:
-    """Prompt de la estrategia "por_fuente": los pasajes de UNA sola fuente ("book" o
-    "script"). Mismas reglas 1-4 y misma forma de mensaje que construir_prompt, pero con
-    un solo bloque de pasajes."""
-    etiqueta = fuente.upper()  # "BOOK" o "SCRIPT", como en construir_prompt
+def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]):
+    """Prompt de una llamada de por_fuente, con los pasajes de `fuente` ("book" o "script")."""
+    etiqueta = fuente.upper()
     sistema = PROMPT_FUENTE.format(
         etiqueta=etiqueta, abstencion=FRASE_ABSTENCION, **EJEMPLO_FUENTE[fuente]
     )
-    # La llamada recibe la pregunta original, que puede comparar libro y guion, pero solo ve
-    # una fuente. Al probar, con "...in the book versus the film script?" la llamada del guion
-    # se abstenía teniendo el pasaje que lo responde (sin "book versus" sí respondía), y una
-    # regla en el mensaje de sistema no lo arregló. Por eso va aquí, justo antes de "Answer:".
+    # Aviso de que solo ve una fuente: sin él, ante una pregunta comparativa la llamada del
+    # guion se abstenía aunque tenía el pasaje con la respuesta.
     return Prompt(
         sistema=sistema,
         usuario=(
@@ -208,18 +171,14 @@ def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]) -> P
     )
 
 
-# Llamada 3: escribe la respuesta final a partir de las respuestas de las llamadas 1 y 2.
-# NO ve los pasajes: solo dos frases cortas, así es más difícil que mezcle fuentes o invente.
-# Está escrita como PROMPT_SISTEMA ("una_llamada"): responder a la pregunta y comparar SOLO si
-# la pregunta compara (su regla 3 es la regla 5 de PROMPT_SISTEMA). Así las dos estrategias
-# responden a lo mismo y B2 las compara en igualdad de condiciones. Antes este prompt era un
-# comparador (empezaba con "You compare two answers", con tres reglas y dos de tres ejemplos
-# de comparación) y comparaba siempre, también con "In the film, ...".
-# - Regla 4: al probar, decía que un detalle "no aparece en los pasajes recuperados" del
-#   guion o del libro cuando sí estaba en ellos: solo faltaba en la respuesta de esa fuente.
-# - Regla 5: cuando NINGUNA fuente encontró la respuesta, esta llamada tiene que abstenerse
-#   por sí misma, sin usar lo que sabe de Harry Potter (no ve pasajes, pero conoce la saga).
-# Los ejemplos son de Anna y Tom, con ids que no existen.
+# --- Estrategia por_fuente: llamada 3 -------------------------------------------------------
+
+# No ve los pasajes, solo las dos respuestas. Responde como una_llamada: compara solo si la
+# pregunta compara (regla 3, la 5 de PROMPT_SISTEMA).
+# - Regla 4: decía que un dato "no aparece" en el guion o el libro cuando solo faltaba en
+#   la respuesta de esa fuente, no en sus pasajes.
+# - Regla 5: si ninguna fuente responde, se abstiene ella misma, sin usar lo que sabe de
+#   la saga.
 PROMPT_CONCLUSION = f"""You write the final answer to a question about the Harry Potter books \
 and films. You get two answers to the question: one written using ONLY passages from the \
 BOOK (the novel) and one written using ONLY passages from the SCRIPT (the film's shooting \
@@ -274,13 +233,9 @@ SCRIPT answer: {FRASE_ABSTENCION}
 Answer: {FRASE_ABSTENCION}"""
 
 
-def construir_prompt_conclusion(pregunta: str, respuesta_libro: str, respuesta_guion: str) -> Prompt:
-    """Prompt de la llamada 3 de "por_fuente": la pregunta y las dos respuestas, sin pasajes.
-    Si una fuente no encontró la respuesta, su "respuesta" es la frase de abstención.
-    El mensaje del usuario tiene la misma forma que la entrada de los ejemplos y termina en
-    "Answer:", como los demás prompts, para que el modelo escriba solo la respuesta. Justo
-    antes lleva un recordatorio corto de la regla 3, como hacen las llamadas 1 y 2: al probar,
-    las reglas puestas solo en el mensaje de sistema no siempre se cumplían."""
+def construir_prompt_conclusion(pregunta: str, respuesta_libro: str, respuesta_guion: str):
+    """Prompt de la llamada 3: la pregunta y las dos respuestas (la de una fuente que no
+    encontró nada es la frase de abstención), con un recordatorio de cuándo comparar."""
     return Prompt(
         sistema=PROMPT_CONCLUSION,
         usuario=(
@@ -295,27 +250,23 @@ def construir_prompt_conclusion(pregunta: str, respuesta_libro: str, respuesta_g
     )
 
 
-# =============================================================================
-# 4. REVISIÓN DE LA RESPUESTA (común a las dos estrategias)
-# =============================================================================
+# --- Revisión de la respuesta -------------------------------------------------------------
 
-def extraer_citas(respuesta: str) -> list[str]:
+def extraer_citas(respuesta: str):
     """Chunk ids que aparecen en la respuesta, sin repetir y en orden de aparición."""
     return list(dict.fromkeys(PATRON_CHUNK_ID.findall(respuesta)))
 
 
-def validar_citas(respuesta: str, ids_enviados: set[str]) -> tuple[list[str], list[str]]:
-    """Separa las citas en (válidas, inventadas).
-
-    Una cita inventada es un id que el modelo escribió pero que NO estaba en el contexto
-    que se le envió: señal de que alucina fuentes.
-    """
+def validar_citas(respuesta: str, ids_enviados: set[str]):
+    """(válidas, inventadas). Una cita inventada es un id que no estaba entre los pasajes
+    enviados. Solo se comprueba que el id exista, no que el pasaje respalde lo que se dice:
+    eso lo mide el juez (fidelidad)."""
     citas = extraer_citas(respuesta)
     validas = [cita for cita in citas if cita in ids_enviados]
     inventadas = [cita for cita in citas if cita not in ids_enviados]
     return validas, inventadas
 
 
-def es_abstencion(respuesta: str) -> bool:
+def es_abstencion(respuesta: str):
     """True si el modelo dice que el contexto no contiene la respuesta."""
     return FRASE_ABSTENCION.lower() in respuesta.lower()

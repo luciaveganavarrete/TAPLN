@@ -1,52 +1,34 @@
-"""Hace una pregunta al sistema RAG completo desde la línea de comandos.
+"""Pregunta al RAG desde la línea de comandos (con Ollama en marcha).
 
-USO (desde la raíz del proyecto, con Ollama en marcha)
     uv run python src/generacion/preguntar.py "What does Hagrid give Harry for his birthday?"
-    uv run python src/generacion/preguntar.py "..." --contextos     # chunks enteros enviados
+    uv run python src/generacion/preguntar.py "..." --contextos   # chunks enteros enviados
     uv run python src/generacion/preguntar.py "..." --guardar datos/respuestas.jsonl
-    uv run python src/generacion/preguntar.py                        # modo interactivo
+    uv run python src/generacion/preguntar.py                      # modo interactivo
 
-Sin pregunta entra en modo interactivo: escribes una pregunta tras otra y se responde cada
-una, hasta que escribes "salir" (o pulsas Ctrl+D). El modelo de embeddings y los índices se
-cargan una sola vez, así que las preguntas siguientes son más rápidas. --contextos y
---guardar valen también en ese modo.
-
-Cada pregunta hace una llamada al modelo, o tres con [estrategia] modo = "por_fuente" (salvo
-que las respuestas estén en la caché), y carga el modelo de embeddings para la consulta, así
-que los primeros segundos son de carga. Con "por_fuente" se enseña también lo que respondió
-cada fuente antes de compararlas. El modelo se elige en src/config/generacion.toml.
-
-REFORMULACIÓN
-    Es parte de la búsqueda: se activa o desactiva con [reformulacion] activa de
-    recuperacion.toml (ver busqueda/reformular.py). Solo cambia el texto con el que se busca;
-    el LLM que responde recibe siempre la pregunta original.
+En modo interactivo los modelos y los índices se cargan una sola vez; se sale con "salir"
+o Ctrl+D. La configuración es src/config/generacion.toml (modelo y estrategia) y
+recuperacion.toml (búsqueda, filtros, rerank y reformulación).
 """
-
-from __future__ import annotations
 
 import argparse
 import json
 import sys
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent
-sys.path.append(str(SRC))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from comun.archivos import cargar_toml  # noqa: E402
 from comun.llm import ErrorLLM  # noqa: E402
 from generacion.responder import Respondedor  # noqa: E402
 
-# Lo que se escribe en el modo interactivo para terminar.
 PALABRAS_SALIDA = {"salir", "exit", "quit"}
 
-# Si el prompt ocupa esta fracción del contexto o más, se avisa: al llegar al 100 %,
-# Ollama recorta el prompt en silencio y el modelo pierde parte de las fuentes.
+# A partir de esta fracción de num_ctx se avisa: al llenarlo, Ollama recorta el prompt sin avisar.
 UMBRAL_USO_CONTEXTO = 0.8
 
 
-def linea_tokens(resultado: dict) -> str | None:
-    """Resumen del uso del contexto, con aviso si se acerca al límite. None si no hay datos
-    (p. ej. una respuesta guardada en la caché antes de registrar los tokens)."""
+def linea_tokens(resultado: dict):
+    """Uso del contexto, con aviso si se acerca al límite. None si no hay datos."""
     prompt, contexto = resultado["prompt_tokens"], resultado["num_ctx"]
     if prompt is None or not contexto:
         return None
@@ -64,7 +46,7 @@ def linea_tokens(resultado: dict) -> str | None:
     return linea
 
 
-def imprimir(resultado: dict, mostrar_contextos: bool) -> None:
+def imprimir(resultado: dict, mostrar_contextos: bool):
     """Muestra la respuesta, sus citas y avisos."""
     print(f"\nPregunta: {resultado['question']}")
     print(f"[{resultado['model']}{' · caché' if resultado['from_cache'] else ''}]\n")
@@ -76,8 +58,6 @@ def imprimir(resultado: dict, mostrar_contextos: bool) -> None:
     print(resultado["answer"])
     print()
     if resultado["strategy"] == "por_fuente":
-        # Lo que respondió cada llamada por fuente, antes de que la llamada 3 lo compare.
-        # Solo las fuentes que se llamaron (con un filtro de capítulo o escena, una).
         if resultado["book_answer"] is not None:
             print(f"Respuesta del libro: {resultado['book_answer']}")
         if resultado["script_answer"] is not None:
@@ -114,10 +94,9 @@ def imprimir(resultado: dict, mostrar_contextos: bool) -> None:
         imprimir_contextos(resultado["contexts"])
 
 
-def imprimir_contextos(contextos: list[dict]) -> None:
-    """Enseña EXACTAMENTE lo que recibió el modelo: cada chunk entero, en el mismo orden
-    que en el prompt, con su posición en los dos rankings (None = no estaba en los
-    candidatos de ese buscador). Para ojear un ranking con trozos cortos, usa buscar.py."""
+def imprimir_contextos(contextos: list[dict]):
+    """Cada chunk enviado, entero y en el orden del prompt, con su puesto en cada ranking
+    ("-" si no estaba entre los candidatos de ese buscador)."""
     print("\nContexto enviado al modelo (chunks enteros, en el orden del prompt):")
     for chunk in contextos:
         palabras = len(chunk["text"].split())
@@ -128,7 +107,7 @@ def imprimir_contextos(contextos: list[dict]) -> None:
         print(chunk["text"].strip())
 
 
-def guardar(resultado: dict, args: argparse.Namespace) -> None:
+def guardar(resultado: dict, args: argparse.Namespace):
     """Añade el resultado al JSONL si se pidió --guardar."""
     if args.guardar:
         destino = Path(args.guardar)
@@ -138,16 +117,15 @@ def guardar(resultado: dict, args: argparse.Namespace) -> None:
         print(f"\nGuardado en {destino}")
 
 
-def responder_e_imprimir(respondedor: Respondedor, pregunta: str, args: argparse.Namespace) -> None:
+def responder_e_imprimir(respondedor: Respondedor, pregunta: str, args: argparse.Namespace):
     """Responde una pregunta, la muestra y, si se pidió, la añade al JSONL."""
     resultado = respondedor.responder(pregunta)
     imprimir(resultado, args.contextos)
     guardar(resultado, args)
 
 
-def bucle_interactivo(respondedor: Respondedor, args: argparse.Namespace) -> None:
-    """Lee preguntas una tras otra hasta que se escribe "salir" o se cierra la entrada.
-    Si el modelo falla en una pregunta (p. ej. Ollama apagado), lo cuenta y sigue."""
+def bucle_interactivo(respondedor: Respondedor, args: argparse.Namespace):
+    """Lee preguntas hasta "salir" o Ctrl+D. Si el LLM falla en una, lo dice y sigue."""
     print('Escribe una pregunta ("salir" o Ctrl+D para terminar).')
     while True:
         try:
@@ -167,7 +145,7 @@ def bucle_interactivo(respondedor: Respondedor, args: argparse.Namespace) -> Non
             print(f"Error: {error}")
 
 
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser(description="Pregunta al RAG sobre Harry Potter.")
     parser.add_argument(
         "pregunta",
