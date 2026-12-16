@@ -1,0 +1,10 @@
+# Resumen del juez (21 respuestas, juez gemma3:12b)
+
+| Tipo | n | se abstiene | correcta | fiel (de las que contestan) | ilegibles |
+|---|---|---|---|---|---|
+| comparativa | 5 | 0% | 20% | 0% | 0 |
+| factual-guion | 4 | 0% | 25% | 0% | 0 |
+| factual-libro | 5 | 0% | 60% | 80% | 0 |
+| perturbada | 4 | 0% | 75% | 100% | 0 |
+| referencia | 3 | 0% | 33% | 67% | 0 |
+| TOTAL | 21 | 0% | 43% | 48% | 0 |
