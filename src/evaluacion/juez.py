@@ -1,31 +1,28 @@
-"""Juez LLM: correctitud y fidelidad de las respuestas, y su validación contra un anotador.
+"""Juez LLM: puntúa las respuestas y se valida contra anotaciones humanas.
 
-    correctitud  ¿dice lo mismo que la respuesta de referencia?         correcta / incorrecta
-    fidelidad    ¿lo que afirma lo dicen los pasajes que CITA?          fiel / no_fiel
+    correctitud  ¿dice lo mismo que la respuesta de referencia?   correcta / incorrecta
+    fidelidad    ¿lo que afirma lo dicen los pasajes que cita?    fiel / no_fiel
 
-Se resuelven por regla, sin llamar al LLM:
-    - respondible y el sistema se abstiene         -> correctitud "incorrecta"
-    - no respondible: correcta si se abstiene, incorrecta si contesta
-    - contesta pero no cita ningún pasaje          -> fidelidad "no_fiel"
-Criterios y casos límite: src/evaluacion/guia-anotacion.md.
+Sin llamar al LLM, por regla: una pregunta con respuesta en la que el sistema se abstiene
+es incorrecta; una sin respuesta es correcta solo si se abstiene; una respuesta que no cita
+nada es no_fiel. Criterios y casos límite: src/evaluacion/guia-anotacion.md.
 
-SUBCOMANDOS (desde la raíz del proyecto; en Colab, `python` en vez de `uv run python`)
-    responder  Responde el test set con el sistema actual (JSONL, se reanuda si se corta).
-    muestrear  Elige N respuestas (por tipo) y deja los archivos para anotarlas sin ver al juez.
-    juzgar     Pasa el juez a las respuestas (todas, o solo las de una muestra).
-    acuerdo    Compara el juez con uno o más anotadores (acuerdo, kappa, desacuerdos).
-    comparar   Compara configuraciones con el juez (diferencia pareada; IC95 y p solo en test).
+Subcomandos (los JSONL de salida se reanudan si se cortan):
+    responder  responde el test set con el sistema
+    muestrear  elige N respuestas por tipo y prepara los archivos para anotarlas a ciegas
+    juzgar     pasa el juez a las respuestas (todas o las de --qids-de)
+    acuerdo    acuerdo y kappa del juez con cada anotador, y lista de desacuerdos
+    comparar   compara brazos pregunta a pregunta (en dev con un umbral; en test con IC y p)
 
-    python src/evaluacion/juez.py responder --salida resultados/juez/respuestas_baseline.jsonl
-    python src/evaluacion/juez.py muestrear --respuestas resultados/juez/respuestas_baseline.jsonl --salida resultados/juez/validacion
-    python src/evaluacion/juez.py juzgar --respuestas resultados/juez/respuestas_baseline.jsonl --qids-de resultados/juez/validacion/muestra_qids.txt --salida resultados/juez/juicios_muestra.jsonl
-    python src/evaluacion/juez.py acuerdo --juez resultados/juez/juicios_muestra.jsonl --anotaciones resultados/juez/validacion/anotar_ana.csv
-    python src/evaluacion/juez.py comparar --base resultados/juez/juicios_ps8.jsonl --brazos resultados/juez/juicios_ps5.jsonl
+    uv run python src/evaluacion/juez.py responder --salida resultados/juez/respuestas_baseline.jsonl
+    uv run python src/evaluacion/juez.py muestrear --respuestas resultados/juez/respuestas_baseline.jsonl --salida resultados/juez/validacion
+    uv run python src/evaluacion/juez.py juzgar --respuestas resultados/juez/respuestas_baseline.jsonl --salida resultados/juez/juicios.jsonl
+    uv run python src/evaluacion/juez.py acuerdo --juez resultados/juez/juicios.jsonl --anotaciones resultados/juez/validacion/anotar_ana.csv
+    uv run python src/evaluacion/juez.py comparar --base resultados/generacion/juicios_k8_una.jsonl --brazos resultados/generacion/juicios_k10_una.jsonl
 
-CONFIGURACIÓN: src/config/juez.toml (modelo, num_ctx, reintentos) sobre la [llm] y [ollama] de generacion.toml.
+Configuración: src/config/juez.toml (modelo, num_ctx, reintentos), por encima de [llm] y
+[ollama] de generacion.toml.
 """
-
-from __future__ import annotations
 
 import argparse
 import copy
@@ -38,8 +35,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent
-sys.path.append(str(SRC))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from comun.archivos import cargar_toml, leer_jsonl  # noqa: E402
 from comun.chunks import PATRON_CHUNK_ID  # noqa: E402
@@ -47,7 +43,6 @@ from comun.llm import generar  # noqa: E402
 from evaluacion.metricas import TESTSET_POR_DEFECTO, comparar_pareado, leer_testset  # noqa: E402
 from generacion.prompt import extraer_citas  # noqa: E402
 
-TESTSET = TESTSET_POR_DEFECTO
 CONFIG_GENERACION = "src/config/generacion.toml"
 CONFIG_JUEZ = "src/config/juez.toml"
 NO_RESPONDIBLE = "no-respondible"
@@ -55,24 +50,22 @@ NO_RESPONDIBLE = "no-respondible"
 # Etiquetas de cada criterio; la positiva va primero.
 CRITERIOS = {"correctitud": ("correcta", "incorrecta"), "fidelidad": ("fiel", "no_fiel")}
 
-# Regla de decisión en dev (fijada antes de mirar los resultados de la fase B): un brazo solo cuenta
-# como mejora (o empeora) si el balance neto (mejoran - empeoran) es de al menos MARGEN_NETO preguntas
-# y además supera FACTOR_RUIDO veces la raíz de las preguntas que cambian de veredicto. Si los dos
-# brazos fueran iguales, el neto variaría por azar con una desviación típica igual a esa raíz.
-# Calibrado con la fase A: es la regla que da el mismo veredicto con k = 8 y con k = 10 en las 14
-# comparaciones (ver src/evaluacion/experimentos.md, sección 2).
+# Regla de decisión en dev, fijada antes de la fase B (experimentos.md, sección 2): un brazo
+# mejora o empeora si el balance neto (mejoran - empeoran) llega a MARGEN_NETO y supera
+# FACTOR_RUIDO veces la raíz de las preguntas que cambian, que es la desviación típica del
+# neto si los dos brazos fueran iguales.
 MARGEN_NETO = 5
 FACTOR_RUIDO = 1.5
 
 
-def umbral_neto(mejoran: int, empeoran: int, minimo: int = MARGEN_NETO) -> int:
-    """Balance neto mínimo (en valor absoluto) para leer una diferencia como mejora o empeora en dev:
-    al menos `minimo` y estrictamente más de FACTOR_RUIDO * raíz(mejoran + empeoran)."""
+def umbral_neto(mejoran: int, empeoran: int, minimo: int = MARGEN_NETO):
+    """Balance neto mínimo, en valor absoluto, para leer una diferencia en dev como mejora o empeora."""
     return max(minimo, math.floor(FACTOR_RUIDO * math.sqrt(mejoran + empeoran)) + 1)
 
-# =============================================================================
-# 1. PROMPTS (en inglés, como el corpus; la razón, en español, va ANTES del veredicto)
-# =============================================================================
+
+# --- Prompts ------------------------------------------------------------------------------
+# En inglés, como el corpus. Se pide la razón antes del veredicto. Su texto forma parte de la
+# clave de la caché del LLM: cambiarlo obliga a rehacer los juicios.
 
 PROMPT_CORRECTITUD = """You are a strict grader for a question-answering system about the \
 Harry Potter books and film scripts. You compare the SYSTEM ANSWER with the REFERENCE \
@@ -140,16 +133,15 @@ RECORDATORIO_FORMATO = (
 )
 
 
-def quitar_citas(texto: str) -> str:
-    """Quita los ids de chunk ([hp1:book:ch01:c002]) de la respuesta: son ruido para el juez."""
+def quitar_citas(texto: str):
+    """Quita los ids de chunk de la respuesta: son ruido para el juez."""
     texto = PATRON_CHUNK_ID.sub("", texto)
     return re.sub(r"\[[\s,;]*\]", "", texto).strip()
 
 
-def chunks_citados(respuesta: dict) -> list[dict]:
-    """Los chunks que la respuesta cita (solo ids que estaban en el contexto).
-    En "por_fuente" la respuesta final puede no traer citas: se usan las de las respuestas
-    del libro y del guion que la generaron."""
+def chunks_citados(respuesta: dict):
+    """Chunks citados que estaban en el contexto. Si una respuesta "por_fuente" no trae
+    citas, se usan las de las respuestas del libro y del guion de las que salió."""
     por_id = {c["chunk_id"]: c for c in respuesta.get("contexts", [])}
     ids = list(respuesta.get("citations") or [])
     if not ids and respuesta.get("strategy") == "por_fuente":
@@ -157,7 +149,8 @@ def chunks_citados(respuesta: dict) -> list[dict]:
     return [por_id[i] for i in dict.fromkeys(ids) if i in por_id]
 
 
-def prompt_correctitud(registro: dict, respuesta: str) -> tuple[str, str]:
+def prompt_correctitud(registro: dict, respuesta: str):
+    """(sistema, usuario): pregunta, referencia (y sus partes por fuente) y respuesta."""
     partes = [f"QUESTION:\n{registro['question']}", f"REFERENCE ANSWER:\n{registro['reference_answer']}"]
     if registro.get("reference_book"):
         partes.append(f"REFERENCE ANSWER, BOOK PART:\n{registro['reference_book']}")
@@ -167,23 +160,22 @@ def prompt_correctitud(registro: dict, respuesta: str) -> tuple[str, str]:
     return PROMPT_CORRECTITUD, "\n\n".join(partes)
 
 
-def prompt_fidelidad(respuesta: str, chunks: list[dict]) -> tuple[str, str]:
+def prompt_fidelidad(respuesta: str, chunks: list[dict]):
+    """(sistema, usuario): los pasajes citados y la respuesta."""
     pasajes = "\n\n".join(f"[{c['chunk_id']}]\n{c['text'].strip()}" for c in chunks)
     return PROMPT_FIDELIDAD, f"PASSAGES:\n{pasajes}\n\nANSWER:\n{quitar_citas(respuesta)}"
 
 
-# =============================================================================
-# 2. EL JUEZ
-# =============================================================================
+# --- Juez ---------------------------------------------------------------------------------
 
-def etiqueta(crudo: str, niveles: tuple[str, ...]) -> str | None:
-    """La etiqueta que designa `crudo` (palabra o inicial, sin importar mayúsculas), o None."""
+def etiqueta(crudo: str, niveles: tuple[str, ...]):
+    """La etiqueta de `crudo` (la palabra o su inicial, sin importar mayúsculas), o None."""
     x = re.sub(r"[\s-]+", "_", crudo.strip().lower())
     return next((n for n in niveles if x in (n, n[0])), None)
 
 
-def leer_veredicto(texto: str, niveles: tuple[str, ...]) -> dict | None:
-    """{verdict, reason} del texto del juez (JSON limpio, con vallas, o mal cerrado), o None."""
+def leer_veredicto(texto: str, niveles: tuple[str, ...]):
+    """{verdict, reason} de la respuesta del juez (JSON, con o sin vallas, o mal cerrado), o None."""
     try:
         objeto = json.loads(texto[texto.find("{") : texto.rfind("}") + 1])
     except json.JSONDecodeError:
@@ -196,7 +188,7 @@ def leer_veredicto(texto: str, niveles: tuple[str, ...]) -> dict | None:
     return {"verdict": veredicto, "reason": razon} if veredicto else None
 
 
-def config_del_juez(config_generacion: dict, config_juez: dict) -> dict:
+def config_del_juez(config_generacion: dict, config_juez: dict):
     """generacion.toml con lo que juez.toml sobrescribe (modelo, num_ctx, max_tokens...)."""
     config = copy.deepcopy(config_generacion)
     config.setdefault("llm", {}).update(config_juez.get("llm", {}))
@@ -205,10 +197,10 @@ def config_del_juez(config_generacion: dict, config_juez: dict) -> dict:
     return config
 
 
-def preguntar_al_juez(sistema: str, usuario: str, niveles: tuple[str, ...], config: dict, reintentos: int) -> dict:
-    """Llama al juez; si no contesta un JSON legible, reintenta y al final devuelve "invalido"."""
+def preguntar_al_juez(sistema: str, usuario: str, niveles: tuple[str, ...], config: dict, reintentos: int):
+    """Llama al juez y reintenta si no contesta un JSON legible; al final, "invalido".
+    El reintento añade un recordatorio: con el mismo prompt, la caché repetiría la respuesta."""
     for intento in range(reintentos + 1):
-        # El reintento cambia el prompt: con el mismo, la caché devolvería la misma respuesta mala.
         texto = generar(sistema, usuario + (RECORDATORIO_FORMATO if intento else ""), config).texto
         leido = leer_veredicto(texto, niveles)
         if leido:
@@ -216,8 +208,8 @@ def preguntar_al_juez(sistema: str, usuario: str, niveles: tuple[str, ...], conf
     return {"verdict": None, "reason": "", "metodo": "invalido"}
 
 
-def juzgar_respuesta(registro: dict, respuesta: dict, config: dict, reintentos: int) -> dict:
-    """Juicio de una respuesta (`registro` = fila del test set, `respuesta` = salida de `responder`)."""
+def juzgar_respuesta(registro: dict, respuesta: dict, config: dict, reintentos: int):
+    """Juicio de una respuesta. `registro` es la fila del test set y `respuesta`, la de responder."""
     sin_respuesta = bool(respuesta.get("abstained") or respuesta.get("empty") or not respuesta.get("answer", "").strip())
     juicio = {"qid": registro["qid"], "type": registro["type"], "abstained": sin_respuesta}
 
@@ -241,9 +233,13 @@ def juzgar_respuesta(registro: dict, respuesta: dict, config: dict, reintentos: 
     return juicio
 
 
-def resumir(juicios: list[dict]) -> str:
-    """Tabla en markdown por tipo de pregunta y total."""
-    grupos: dict[str, list[dict]] = defaultdict(list)
+def _porcentaje(parte: int, total: int):
+    return "-" if not total else f"{100 * parte / total:.0f}%"
+
+
+def resumir(juicios: list[dict]):
+    """Tabla en Markdown por tipo de pregunta y total."""
+    grupos = defaultdict(list)
     for j in juicios:
         grupos[j["type"]].append(j)
     grupos["TOTAL"] = list(juicios)
@@ -254,19 +250,15 @@ def resumir(juicios: list[dict]) -> str:
         f = Counter(j["fidelidad"]["verdict"] for j in g)
         juzgadas = f["fiel"] + f["no_fiel"]
         ilegibles = sum(1 for j in g for k in CRITERIOS if j[k]["metodo"] == "invalido")
-        pct = lambda a, b: "-" if not b else f"{100 * a / b:.0f}%"  # noqa: E731
-        lineas.append(f"| {tipo} | {len(g)} | {pct(sum(j['abstained'] for j in g), len(g))} | {pct(c['correcta'], len(g) - c[None])} | "
-                      f"{pct(f['fiel'], juzgadas)} | {ilegibles} |")
+        lineas.append(f"| {tipo} | {len(g)} | {_porcentaje(sum(j['abstained'] for j in g), len(g))} | "
+                      f"{_porcentaje(c['correcta'], len(g) - c[None])} | {_porcentaje(f['fiel'], juzgadas)} | {ilegibles} |")
     return "\n".join(lineas)
 
 
-# =============================================================================
-# 3. MUESTRA PARA ANOTAR
-# =============================================================================
+# --- Muestra para anotar ------------------------------------------------------------------
 
-def repartir_cupos(tamanos: dict[str, int], total: int) -> dict[str, int]:
-    """Reparte `total` entre los tipos en proporción a su tamaño, con al menos 1 por tipo
-    y sin pasar del tamaño de cada uno."""
+def repartir_cupos(tamanos: dict[str, int], total: int):
+    """Reparte `total` entre los tipos en proporción a su tamaño, con al menos 1 por tipo."""
     total = min(total, sum(tamanos.values()))
     suma = sum(tamanos.values())
     cupos = {t: min(n, max(1, round(total * n / suma))) for t, n in tamanos.items()}
@@ -277,8 +269,8 @@ def repartir_cupos(tamanos: dict[str, int], total: int) -> dict[str, int]:
     return cupos
 
 
-def texto_para_anotar(qids: list[str], respuestas: dict[str, dict], test: dict[str, dict]) -> str:
-    """Markdown con lo que necesita quien anota: pregunta, referencia, respuesta y pasajes citados."""
+def texto_para_anotar(qids: list[str], respuestas: dict[str, dict], test: dict[str, dict]):
+    """Markdown para quien anota: pregunta, referencia, respuesta y pasajes citados."""
     lineas = [
         "# Anotación a ciegas para validar el juez", "",
         "Rellena `anotar_<tu nombre>.csv` (columnas `correctitud` y `fidelidad`). NO mires lo que dice el juez.",
@@ -297,11 +289,9 @@ def texto_para_anotar(qids: list[str], respuestas: dict[str, dict], test: dict[s
     return "\n".join(lineas)
 
 
-# =============================================================================
-# 4. ACUERDO CON EL ANOTADOR
-# =============================================================================
+# --- Acuerdo con los anotadores -----------------------------------------------------------
 
-def kappa_cohen(matriz: list[list[int]]) -> float | None:
+def kappa_cohen(matriz: list[list[int]]):
     """Kappa de Cohen de una matriz de confusión; None si no está definido (una sola etiqueta)."""
     n = sum(map(sum, matriz))
     if n == 0:
@@ -311,9 +301,9 @@ def kappa_cohen(matriz: list[list[int]]) -> float | None:
     return None if esperado >= 1 else (observado - esperado) / (1 - esperado)
 
 
-def leer_anotaciones(ruta: Path) -> dict[str, dict[str, str]]:
-    """{qid: {criterio: etiqueta}} de un CSV de anotación. Celda vacía = no anotado."""
-    anotaciones: dict[str, dict[str, str]] = {}
+def leer_anotaciones(ruta: Path):
+    """{qid: {criterio: etiqueta}} de un CSV de anotación. Una celda vacía no está anotada."""
+    anotaciones = {}
     with ruta.open(encoding="utf-8-sig", newline="") as archivo:
         for fila in csv.DictReader(archivo):
             for criterio, niveles in CRITERIOS.items():
@@ -327,28 +317,28 @@ def leer_anotaciones(ruta: Path) -> dict[str, dict[str, str]]:
     return anotaciones
 
 
-# =============================================================================
-# 5. SUBCOMANDOS
-# =============================================================================
+# --- Subcomandos ---------------------------------------------------------------------------
 
-def registros_por_qid(ruta: str) -> dict[str, dict]:
+def registros_por_qid(ruta: str):
+    """{qid: pregunta} de todo el test set."""
     return {r["qid"]: r for r in leer_testset(Path(ruta), "all")}
 
 
-def leer_hechos(ruta: Path) -> dict[str, dict]:
+def leer_hechos(ruta: Path):
+    """{qid: fila} de un JSONL ya empezado, para reanudar."""
     return {r["qid"]: r for r in leer_jsonl(ruta)} if ruta.exists() else {}
 
 
-def comprobar_coherencia(respuestas: list[dict], test: dict[str, dict], archivo: str) -> None:
-    """Para si las respuestas guardadas son de otras preguntas que las del test set actual
-    (los qid son solo números: si el test set cambió, se mezclarían con la referencia de otra pregunta)."""
+def comprobar_coherencia(respuestas: list[dict], test: dict[str, dict], archivo: str):
+    """Para si las respuestas guardadas son de otras preguntas que las del test set actual:
+    si el test set cambió, un qid podría apuntar a la referencia de otra pregunta."""
     distintas = [r["qid"] for r in respuestas if r["qid"] in test and r.get("question") and r["question"].strip() != test[r["qid"]]["question"].strip()]
     if distintas:
         sys.exit(f"{archivo}: {len(distintas)} respuestas son de otras preguntas que las del test set actual (p. ej. {distintas[0]}). "
                  f"Se cambió el test set después de responder: borra {archivo} y vuelve a empezar (la caché del LLM evita repetir lo que no cambió).")
 
 
-def comando_responder(args: argparse.Namespace) -> None:
+def comando_responder(args: argparse.Namespace):
     if args.split in ("test", "all") and not args.confirmo_test:
         sys.exit("El split test se usa UNA sola vez, al final, con la configuración ya elegida con dev.\nSi de verdad es esa pasada, añade --confirmo-test.")
     registros = leer_testset(Path(args.testset), args.split)
@@ -362,7 +352,7 @@ def comando_responder(args: argparse.Namespace) -> None:
     if not pendientes:
         return
 
-    from generacion.responder import Respondedor  # import tardío: arrastra el buscador y los índices
+    from generacion.responder import Respondedor  # aquí: carga el buscador y los índices
 
     config = cargar_toml(args.config)
     respondedor = Respondedor(config)
@@ -382,14 +372,14 @@ def comando_responder(args: argparse.Namespace) -> None:
             print(f"[{i}/{len(pendientes)}] {registro['qid']} {registro['type']}: {'abstención' if resultado['abstained'] else 'respuesta'}")
 
 
-def comando_muestrear(args: argparse.Namespace) -> None:
+def comando_muestrear(args: argparse.Namespace):
     respuestas = leer_jsonl(Path(args.respuestas))
     test = registros_por_qid(args.testset)
     comprobar_coherencia(respuestas, test, args.respuestas)
     azar = random.Random(args.semilla)
 
-    # Los tipos salen de los datos: si el dev set cambia, la muestra se adapta. Las abstenciones no se muestrean (su veredicto es una regla).
-    por_tipo: dict[str, list[str]] = defaultdict(list)
+    # Las abstenciones no se muestrean: su veredicto es una regla
+    por_tipo = defaultdict(list)
     for r in respuestas:
         if r["qid"] in test and not r.get("abstained") and not r.get("empty"):
             por_tipo[test[r["qid"]]["type"]].append(r["qid"])
@@ -413,7 +403,7 @@ def comando_muestrear(args: argparse.Namespace) -> None:
     print("NO ejecutéis el juez hasta haber anotado: así no os influye.")
 
 
-def comando_juzgar(args: argparse.Namespace) -> None:
+def comando_juzgar(args: argparse.Namespace):
     respuestas = leer_jsonl(Path(args.respuestas))
     test = registros_por_qid(args.testset)
     comprobar_coherencia(respuestas, test, args.respuestas)
@@ -449,7 +439,7 @@ def comando_juzgar(args: argparse.Namespace) -> None:
     print("\n" + texto)
 
 
-def comando_acuerdo(args: argparse.Namespace) -> None:
+def comando_acuerdo(args: argparse.Namespace):
     juicios = {j["qid"]: j for j in leer_jsonl(Path(args.juez))}
     lineas = ["# Acuerdo del juez con los anotadores", "", "Solo se compara lo que decidió el LLM (las reglas no son del juez).", ""]
     for ruta in args.anotaciones:
@@ -477,19 +467,14 @@ def comando_acuerdo(args: argparse.Namespace) -> None:
         Path(args.salida).write_text(texto + "\n", encoding="utf-8")
 
 
-def comando_comparar(args: argparse.Namespace) -> None:
-    """Compara configuraciones pregunta a pregunta con los juicios del juez.
-
-    En dev (fases A y B) NO se usa significancia: se decide con la diferencia, cuántas preguntas
-    mejoran y cuántas empeoran, y lo que cuesta la pieza (tiempo, complejidad). La columna "lectura"
-    aplica el umbral fijado antes de mirar (umbral_neto: al menos --margen y más de 1,5 veces la raíz
-    de las preguntas que cambian): con un balance neto menor es un empate. Si todas las preguntas comparadas son de test (que se mide una sola vez), se
-    añaden el IC 95 % (bootstrap pareado) y la p (prueba de aleatorización pareada), igual que en
-    comparar.py, y la lectura pasa a ser la de la p (< 0,05)."""
+def comando_comparar(args: argparse.Namespace):
+    """Compara brazos pregunta a pregunta con los juicios del juez. En dev, la lectura aplica
+    umbral_neto (por debajo es un empate). Si todas las preguntas son de test, se añaden el
+    IC 95 % y la p, como en comparar.py, y la lectura pasa a ser la de la p (< 0,05)."""
     positiva = CRITERIOS[args.criterio][0]
     split_de = {q: r.get("split", "dev") for q, r in registros_por_qid(args.testset).items()}
 
-    def cargar(ruta: str) -> dict[str, float]:
+    def cargar(ruta: str):
         return {j["qid"]: float(j[args.criterio]["verdict"] == positiva) for j in leer_jsonl(Path(ruta)) if j[args.criterio]["verdict"]}
 
     base = cargar(args.base)
@@ -527,12 +512,12 @@ def comando_comparar(args: argparse.Namespace) -> None:
     print("\n".join(lineas))
 
 
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser(description="Juez LLM (correctitud y fidelidad) y su validación.")
     sub = parser.add_subparsers(dest="comando", required=True)
 
     r = sub.add_parser("responder", help="Responde el test set con el sistema actual")
-    r.add_argument("--testset", default=TESTSET)
+    r.add_argument("--testset", default=TESTSET_POR_DEFECTO)
     r.add_argument("--split", default="dev", help="dev (por defecto), test o all")
     r.add_argument("--confirmo-test", action="store_true", help="Necesario para usar test (una sola pasada, al final)")
     r.add_argument("--config", default=CONFIG_GENERACION, help="Otro generacion.toml, p. ej. uno con por_source = 5 para un brazo de la Fase B")
@@ -542,7 +527,7 @@ def main() -> None:
 
     m = sub.add_parser("muestrear", help="Elige las respuestas a anotar")
     m.add_argument("--respuestas", required=True)
-    m.add_argument("--testset", default=TESTSET)
+    m.add_argument("--testset", default=TESTSET_POR_DEFECTO)
     m.add_argument("--n", type=int, default=30)
     m.add_argument("--semilla", type=int, default=0)
     m.add_argument("--salida", required=True, help="Carpeta donde dejar los archivos de anotación")
@@ -550,7 +535,7 @@ def main() -> None:
 
     j = sub.add_parser("juzgar", help="Pasa el juez a las respuestas")
     j.add_argument("--respuestas", required=True)
-    j.add_argument("--testset", default=TESTSET)
+    j.add_argument("--testset", default=TESTSET_POR_DEFECTO)
     j.add_argument("--config", default=CONFIG_GENERACION)
     j.add_argument("--config-juez", default=CONFIG_JUEZ)
     j.add_argument("--salida", required=True, help="JSONL de juicios (se reanuda si ya existe)")
@@ -568,7 +553,7 @@ def main() -> None:
     c.add_argument("--base", required=True, help="JSONL de juicios de la configuración de partida")
     c.add_argument("--brazos", required=True, nargs="+", help="JSONL de juicios de los demás brazos")
     c.add_argument("--criterio", default="correctitud", choices=sorted(CRITERIOS))
-    c.add_argument("--testset", default=TESTSET, help="Para saber si las preguntas son de dev o de test (el IC95 y la p solo salen en test)")
+    c.add_argument("--testset", default=TESTSET_POR_DEFECTO, help="Para saber si las preguntas son de dev o de test (el IC95 y la p solo salen en test)")
     c.add_argument("--margen", type=int, default=MARGEN_NETO, help="En dev: mínimo del balance neto (mejoran - empeoran); además tiene que superar 1,5 veces la raíz de las preguntas que cambian")
     c.set_defaults(funcion=comando_comparar)
 

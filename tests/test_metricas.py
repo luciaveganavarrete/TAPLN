@@ -14,11 +14,12 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "src"))
 
 from evaluacion.metricas import (  # noqa: E402
+    bootstrap_ic,
     comparar_pareado,
     evaluar_ranking,
     f1_y_recall_tokens,
     metricas_generacion,
-    prueba_signos,
+    prueba_aleatorizacion,
     unidades_gold,
 )
 
@@ -63,10 +64,16 @@ class TestRanking(unittest.TestCase):
 
 
 class TestEstadistica(unittest.TestCase):
-    def test_prueba_de_los_signos(self):
-        self.assertAlmostEqual(prueba_signos(6, 1), 0.125)
-        self.assertAlmostEqual(prueba_signos(9, 1), 0.021484375)
-        self.assertIsNone(prueba_signos(0, 0))
+    def test_aleatorizacion_y_bootstrap(self):
+        # Sin diferencias, p = 1 y el IC es [0, 0]; con todas a favor, p pequeña e IC positivo
+        self.assertEqual(prueba_aleatorizacion([0.0] * 10, 999, 0), 1.0)
+        self.assertEqual(bootstrap_ic([0.0] * 10, 999, 0), (0.0, 0.0))
+        self.assertLess(prueba_aleatorizacion([1.0] * 12, 999, 0), 0.01)
+        self.assertGreater(bootstrap_ic([1.0, 0.0] * 10, 999, 0)[0], 0.0)
+
+    def test_comparar_pareado_sin_ic_ni_p_en_dev(self):
+        c = comparar_pareado([0.0, 1.0], [1.0, 1.0], remuestreos=100, semilla=0)
+        self.assertEqual((c["ic95"], c["p"]), (None, None))
 
     def test_comparar_pareado_cuenta_por_pregunta(self):
         c = comparar_pareado([0.0, 1.0, 1.0], [1.0, 1.0, 0.0], remuestreos=100, semilla=0)

@@ -1,40 +1,41 @@
-# Configuración de la ingesta (M1). Rutas relativas a la raíz del proyecto.
+# Ingesta (src/ingesta/): extraer el texto de los PDF y segmentarlo en unidades.
+# Rutas relativas a la raíz del proyecto.
 #
-# Una entrada [[fuente]] por título y tipo ("book" o "script"), con sus propios parámetros.
-# titulo: prefijo de los unit_id (<titulo>:book:chNN:pNNN, <titulo>:script:scNNN) y de los
-# nombres de archivo (<titulo>_<tipo>.*).
+# Una entrada [[fuente]] por título y tipo ("book" o "script"). `titulo` es el prefijo de
+# los unit_id (hp1:book:ch01:p001, hp1:script:sc001) y de los nombres de archivo.
+# Las posiciones (x0, top) están en puntos y se midieron sobre cada PDF.
 
 [salidas]
-# Texto crudo tal cual sale del PDF, sin tocar
+# Texto tal cual sale del PDF
 crudo = "datos/crudo"
-# Texto limpio y unidades segmentadas (contrato I1)
+# Unidades segmentadas (párrafos y escenas) y texto limpio
 procesado = "datos/procesado"
 
 [[fuente]]
 titulo = "hp1"
 tipo = "book"
 pdf = "datos/libros/1 - Harry Potter and the Sorcerer's Stone.pdf"
-# Rango de x0 (pt) de la primera línea de un párrafo (sangrado 94,5; el resto de líneas, 72).
-# Una línea con x0 > 90 empieza párrafo; con x0 > 100 va centrada (membretes, carteles)
+# x0 de la primera línea de un párrafo (sangrado 94,5; el resto de líneas, 72):
+# por encima de 90 empieza párrafo; por encima de 100 es una línea centrada (membretes, carteles)
 sangria_parrafo = [90, 100]
-# Hueco vertical (pt) a partir del cual se considera espacio extra del autor (normal 25,5; extra 51):
-# delimita listas, direcciones, firmas, cartas y versos, que se mantienen como una unidad
+# Hueco vertical que marca un espacio extra del autor (normal 25,5; extra 51). Delimita
+# listas, direcciones, firmas, cartas y versos, que se quedan en una sola unidad
 hueco_bloque = 40
 
 [[fuente]]
 titulo = "hp1"
 tipo = "script"
 pdf = "datos/guiones/HARRY_POTTER_AND_THE_SORCERER_S_STONE.pdf"
-# Rangos de x0 (pt) de la primera palabra de cada línea, medidos sobre el PDF
+# Rango de x0 de la primera palabra de cada tipo de línea
 numero_escena = [75, 85]
 accion = [105, 115]
 dialogo = [175, 185]
 acotacion = [210, 220]
 personaje = [240, 260]
 transicion_min = 380
-# Hueco vertical (pt) a partir del cual se separan dos bloques del mismo tipo (interlineado ~12)
+# Hueco vertical que separa dos bloques del mismo tipo (interlineado ~12)
 salto_bloque = 18
-# Lo que queda por encima de esta altura (pt) es la cabecera de la página (nº de página): se descarta
+# Lo que está por encima es la cabecera de la página (número de página) y se descarta
 margen_superior = 40
 
 [[fuente]]
@@ -48,9 +49,9 @@ hueco_bloque = 40
 titulo = "hp2"
 tipo = "script"
 pdf = "datos/guiones/harry-potter-and-the-chamber-of-secrets-2002.pdf"
-# Mismo maquetado en hp2 y hp3 (Courier 12): escena en x0 68, acción 115, diálogo 187, acotación 245
-# (su 2ª línea, 252), personaje 288. Las transiciones llegan a x0 374-425 ("FADE TO BLACK." a 374).
-# El diálogo llega a 194 en alguna 2ª línea que empieza por comilla.
+# hp2 y hp3 tienen el mismo maquetado (Courier 12): escena en x0 68, acción 115, diálogo 187
+# (194 en alguna 2ª línea que empieza por comilla), acotación 245 (252 en la 2ª línea),
+# personaje 288 y transiciones de 374 a 425
 numero_escena = [60, 75]
 accion = [110, 120]
 dialogo = [184, 195]
@@ -58,7 +59,7 @@ acotacion = [243, 254]
 personaje = [285, 290]
 transicion_min = 370
 salto_bloque = 18
-# Cabecera de la página (nº de página, título corrido "THE CHAMBER OF SECRETS - Rev. ... 2.") a top ~30
+# Cabecera a top ~30: número de página y título corrido ("THE CHAMBER OF SECRETS - Rev. ...")
 margen_superior = 40
 
 [[fuente]]
@@ -72,9 +73,7 @@ hueco_bloque = 40
 titulo = "hp3"
 tipo = "script"
 pdf = "datos/guiones/harry-potter-and-the-prisoner-of-azkaban-2004.pdf"
-# Mismo maquetado en hp2 y hp3 (Courier 12): escena en x0 68, acción 115, diálogo 187, acotación 245
-# (su 2ª línea, 252), personaje 288. Las transiciones llegan a x0 374-425 ("FADE TO BLACK." a 374).
-# El diálogo llega a 194 en alguna 2ª línea que empieza por comilla.
+# Mismo maquetado que hp2
 numero_escena = [60, 75]
 accion = [110, 120]
 dialogo = [184, 195]
@@ -82,5 +81,5 @@ acotacion = [243, 254]
 personaje = [285, 290]
 transicion_min = 370
 salto_bloque = 18
-# Cabecera de la página (solo el nº de página, "11.") a top ~30
+# Cabecera a top ~30: solo el número de página ("11.")
 margen_superior = 40

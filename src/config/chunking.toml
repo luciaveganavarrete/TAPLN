@@ -1,42 +1,38 @@
-# Configuración del chunking. Rutas relativas a la raíz del proyecto.
-#
-# Las variantes con otros tamaños de chunk (experimento A2) están en src/config/experimentos/
-# y escriben en otra carpeta "chunks" de [salidas], para no pisar estos.
+# Chunking (src/chunking/trocear.py). Rutas relativas a la raíz del proyecto.
+# Las variantes de tamaño del experimento A2 se crean en src/config/experimentos/ y
+# escriben en otra carpeta de chunks.
 
-# Títulos a trocear (prefijo de los ids y de los nombres de archivo)
 titulos = ["hp1", "hp2", "hp3"]
 
 [salidas]
-# Entrada: unidades de la ingesta, salida de procesar.py
+# Entrada: unidades de la ingesta
 procesado = "datos/procesado"
-# Salida: chunks. Va en datos/ porque lleva texto con copyright (fuera de git)
+# Salida
 chunks = "datos/chunks"
 
 [tokens]
-# Los tamaños (objetivo, maximo, solape, minimo) se cuentan con el tokenizador real de este
-# modelo: el mismo que [denso] modelo de recuperacion.toml. Así ningún chunk pasa de su
-# límite (512 tokens), porque "maximo" se mide igual que lo mide el modelo.
+# Los tamaños se cuentan con el tokenizador de este modelo, el mismo de [denso] en
+# recuperacion.toml, para que ningún chunk pase de su límite de 512 tokens
 modelo = "BAAI/bge-base-en-v1.5"
 
 [libro]
-# Se cierra el chunk al llegar a "objetivo"; "maximo" es el tope duro.
+# El chunk se cierra al llegar a "objetivo"; "maximo" es el tope
 objetivo = 300
 maximo = 450
-# Solape: párrafos enteros del final del chunk anterior que se repiten al empezar el siguiente.
-# Se añaden hacia atrás hasta llegar a estos tokens; nunca más de 2x. Si el último párrafo es
-# mayor que ese tope, se repiten sus últimas frases (enteras) hasta llegar a estos tokens
+# Tokens de solape: se repiten párrafos enteros del final del chunk anterior (nunca más del
+# doble) o, si el último párrafo es demasiado largo, sus últimas frases enteras
 solape = 50
-# La cola de un capítulo que aporte menos de estos tokens nuevos se pega al chunk anterior (si cabe)
+# La cola de un capítulo con menos tokens nuevos que esto se pega al chunk anterior si cabe
 minimo = 100
 
 [guion]
-# Una escena que cabe en "maximo" tokens es un solo chunk. Si no, se parte hasta "objetivo"
+# Una escena que cabe en "maximo" es un solo chunk; si no, se parte hacia "objetivo"
 objetivo = 300
 maximo = 450
-# Solape, igual que en el libro pero con acciones e intervenciones enteras (o las últimas
-# frases de una intervención larga, con el nombre del personaje delante). Se aplica en TODOS los cortes
+# Como en el libro, con acciones e intervenciones enteras (o las últimas frases de una
+# intervención larga, con el nombre del personaje delante)
 solape = 50
 minimo = 100
-# Se prefiere cortar justo antes de una acción (cambio de momento), siempre que el chunk
-# conserve al menos esta fracción del objetivo. 1.0 = solo si ya llegó al objetivo; 0 = cortar en cualquier acción
+# Se prefiere cortar justo antes de una acción si el chunk ya tiene esta fracción del
+# objetivo (1.0 = solo al llegar al objetivo; 0 = en cualquier acción)
 corte_en_accion = 0.6

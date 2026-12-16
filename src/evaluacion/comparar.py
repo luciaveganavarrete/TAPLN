@@ -1,46 +1,38 @@
 """Compara dos ejecuciones guardadas de evaluar_recuperacion.py, pregunta a pregunta.
 
-Lee por_pregunta.csv y meta.json de las dos carpetas (no vuelve a buscar). Para MRR, Hit@k,
-Recall@k y nDCG@k, en total y por tipo de pregunta: la media de cada una, la diferencia
-(nueva − base) y cuántas preguntas mejoran, empeoran o empatan. Y el tiempo por pregunta.
-Solo cuentan las preguntas con evidencia.
+    uv run python src/evaluacion/comparar.py resultados/busqueda/a1_hibrido resultados/busqueda/a1_bm25
 
-En dev no hay p ni IC: se decide con criterio (src/evaluacion/experimentos.md). Solo si las DOS
-ejecuciones son de test se añaden el IC 95 % (bootstrap pareado) y la p (prueba de
-aleatorización pareada, bilateral) con 10 000 repeticiones, y el veredicto (p < 0,05).
-
-USO (desde la raíz del proyecto)
-    python src/evaluacion/comparar.py resultados/a1_hibrido resultados/a1_bm25
-Escribe comparacion_con_<base>.csv en la carpeta de la nueva.
+Lee por_pregunta.csv y meta.json de las dos carpetas, sin volver a buscar. Para MRR, Hit@k,
+Recall@k y nDCG@k, en total y por tipo, da las medias, la diferencia (nueva − base) y
+cuántas preguntas con evidencia mejoran, empeoran o empatan. Si las dos ejecuciones son de
+test añade el IC 95 %, la p y el veredicto (p < 0,05); en dev se decide sin ellos
+(experimentos.md). Escribe comparacion_con_<base>.csv en la carpeta de la nueva.
 """
-
-from __future__ import annotations
 
 import argparse
 import json
 import sys
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent
-sys.path.append(str(SRC))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from evaluacion.informes import escribir_csv, leer_csv  # noqa: E402
 from evaluacion.metricas import bootstrap_ic, formatear, prueba_aleatorizacion  # noqa: E402
 
-REPETICIONES = 10_000  # del bootstrap y de la prueba de aleatorización (solo en test)
-SEMILLA = 0  # fija: la misma comparación da siempre las mismas cifras
+REPETICIONES = 10_000  # del bootstrap y de la prueba de aleatorización
+SEMILLA = 0
 COLUMNAS = ["grupo", "metrica", "n", "base", "nueva", "diferencia", "mejoran", "empeoran", "empatan"]
 COLUMNAS_TEST = COLUMNAS + ["ic95_inf", "ic95_sup", "p", "veredicto"]
 
 
-def cargar_ejecucion(carpeta: Path) -> tuple[dict, dict[str, dict]]:
+def cargar_ejecucion(carpeta: Path):
     """meta.json y las preguntas con evidencia de por_pregunta.csv ({qid: fila})."""
     meta = json.loads((carpeta / "meta.json").read_text(encoding="utf-8"))
     filas = {f["qid"]: f for f in leer_csv(carpeta / "por_pregunta.csv") if int(f["n_gold"]) > 0}
     return meta, filas
 
 
-def comparar(meta_base: dict, base: dict, meta_nueva: dict, nueva: dict, en_test: bool) -> list[dict]:
+def comparar(meta_base: dict, base: dict, meta_nueva: dict, nueva: dict, en_test: bool):
     """Una fila por grupo (total y cada tipo) y métrica."""
     kb, kn = meta_base["k_principal"], meta_nueva["k_principal"]
     metricas = {"MRR": ("RR", "RR")} | {
@@ -72,8 +64,8 @@ def comparar(meta_base: dict, base: dict, meta_nueva: dict, nueva: dict, en_test
     return filas
 
 
-def imprimir(filas: list[dict], meta_base: dict, meta_nueva: dict, en_test: bool) -> None:
-    """En pantalla: el total, la diferencia por tipo (ahí se ven las regresiones) y el tiempo."""
+def imprimir(filas: list[dict], meta_base: dict, meta_nueva: dict, en_test: bool):
+    """El total, la diferencia por tipo (donde se ven las regresiones) y el tiempo."""
     total = [f for f in filas if f["grupo"] == "total"]
     print(f"Total ({total[0]['n']} preguntas)")
     print(f"  {'':10}{'base':>7}{'nueva':>7}{'dif.':>8}   mejoran/empeoran/empatan")
@@ -101,7 +93,7 @@ def imprimir(filas: list[dict], meta_base: dict, meta_nueva: dict, en_test: bool
         print("Chunks de distinto tamaño: el MRR y el nDCG@k no se pueden comparar (solo Recall@k y Hit@k).")
 
 
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser(description="Compara dos ejecuciones de evaluar_recuperacion.py.")
     parser.add_argument("base", help="Carpeta de la ejecución de referencia")
     parser.add_argument("nueva", help="Carpeta de la ejecución que se compara con la base")
