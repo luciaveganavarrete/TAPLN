@@ -219,6 +219,8 @@ def construir_prompt_fuente(pregunta: str, fuente: str, chunks: list[dict]) -> P
 #   guion o del libro cuando sí estaba en ellos: solo faltaba en la respuesta de esa fuente.
 # - Regla 5: cuando NINGUNA fuente encontró la respuesta, esta llamada tiene que abstenerse
 #   por sí misma, sin usar lo que sabe de Harry Potter (no ve pasajes, pero conoce la saga).
+# - Ejemplos 4 y 5: una fuente responde y la otra se abstiene. Sin ellos, el modelo copiaba la frase de
+#   abstención de la entrada: a veces la añadía al final de una respuesta buena, y a veces era la respuesta.
 # Los ejemplos son de Anna y Tom, con ids que no existen.
 PROMPT_CONCLUSION = f"""You write the final answer to a question about the Harry Potter books \
 and films. You get two answers to the question: one written using ONLY passages from the \
@@ -267,6 +269,20 @@ Answer: In both, Anna gives Tom a scarf by the lake [hp1:book:ch99:c99] \
 is blue [hp1:script:sc999:c99].
 
 Example 4 (invented, only to show the format):
+Question: Where does Anna hide the key?
+BOOK answer: Anna hides the key under a flowerpot [hp1:book:ch99:c99].
+SCRIPT answer: {FRASE_ABSTENCION}
+
+Answer: Anna hides the key under a flowerpot [hp1:book:ch99:c99].
+
+Example 5 (invented, only to show the format):
+Question: What colour is Tom's coat?
+BOOK answer: {FRASE_ABSTENCION}
+SCRIPT answer: Tom's coat is green [hp1:script:sc999:c99].
+
+Answer: Tom's coat is green [hp1:script:sc999:c99].
+
+Example 6 (invented, only to show the format):
 Question: What does Tom drink?
 BOOK answer: {FRASE_ABSTENCION}
 SCRIPT answer: {FRASE_ABSTENCION}
