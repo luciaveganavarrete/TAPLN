@@ -2,7 +2,6 @@
 name = "proyecto-rag-hp"
 version = "0.1.0"
 description = "Sistema RAG para responder preguntas sobre los libros y los guiones de Harry Potter 1-3"
-readme = "README.md"
 authors = [
     { name = "luciaveganavarrete", email = "lucia.vega.navarrete@udc.es" }
 ]
