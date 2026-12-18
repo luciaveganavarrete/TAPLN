@@ -1,24 +1,18 @@
-"""Tablas y figuras para la memoria, a partir de ejecuciones ya guardadas.
+"""Tablas (.md) y figuras (.png) para la memoria, a partir de ejecuciones ya guardadas.
 
-No busca ni calcula métricas nuevas: solo lee lo que escribieron evaluar_recuperacion.py
-(resultados.csv y meta.json) y comparar.py (comparacion_con_*.csv), y lo junta. Cada orden
-escribe en --salida una tabla en Markdown (.md, para pegar en la memoria) y, si tiene, una
-figura (.png). Las ejecuciones se llaman como su carpeta (a1_hibrido, a3_filtros...).
+    uv run python src/evaluacion/figuras.py tabla resultados/busqueda/a1_bm25 resultados/busqueda/a1_hibrido --salida figuras/a1
 
-    tabla        una fila por ejecución: las métricas, Recall@k por fuente, el tiempo y la
-                 reformulación si la hay                             -> tabla.md
-    curva        Recall@k para k = 1..20 de varias ejecuciones       -> curva_<fuente>.png
-    diferencias  cada comparación con su diferencia (y en test, IC 95 %) -> diferencias.md/.png
-    tipos        Recall@k por tipo de pregunta de varias ejecuciones -> tipos.md/.png
+Solo lee lo que escribieron evaluar_recuperacion.py (resultados.csv, meta.json) y comparar.py
+(comparacion_con_*.csv). Cada ejecución se llama como su carpeta.
 
-USO (desde la raíz del proyecto; las otras órdenes, igual)
-    python src/evaluacion/figuras.py tabla resultados/a1_bm25 resultados/a1_hibrido --salida figuras/a1
+    tabla        una fila por ejecución: métricas, Recall@k por fuente, tiempo y reformulación
+    curva        Recall@k frente a k de varias ejecuciones (--fuente total, book o script)
+    diferencias  la diferencia de cada comparación (y el IC 95 % en test)
+    tipos        Recall@k por tipo de pregunta
 
-Ojo con las curvas de ejecuciones con distinto tamaño de chunk: el mismo k no es la misma
-cantidad de texto, así que ahí se comparan en la tabla, cada una con su k.
+Con distinto tamaño de chunk el mismo k no es la misma cantidad de texto: esas ejecuciones
+se comparan en la tabla, cada una con su k, y no en la curva.
 """
-
-from __future__ import annotations
 
 import argparse
 import json
@@ -30,20 +24,15 @@ import matplotlib
 matplotlib.use("Agg")  # solo escribe archivos, no abre ventanas
 import matplotlib.pyplot as plt  # noqa: E402
 
-SRC = Path(__file__).resolve().parent.parent
-sys.path.append(str(SRC))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from evaluacion.informes import leer_csv, piezas_anadidas, tabla_md  # noqa: E402
+from evaluacion.informes import leer_csv, tabla_md  # noqa: E402
 
 METRICAS = ("MRR", "Hit@k", "Recall@k", "nDCG@k")  # las de comparar.py
 
 
-# =============================================================================
-# LEER LO GUARDADO
-# =============================================================================
-
-def numero(valor: str) -> float | str | None:
-    """Los CSV se leen como texto: '5' -> 5, '0.85' -> 0.85, '' -> None, el resto igual."""
+def numero(valor: str):
+    """Valor de un CSV: '5' -> 5, '0.85' -> 0.85, '' -> None, el resto igual."""
     if valor == "":
         return None
     for tipo in (int, float):
@@ -54,7 +43,7 @@ def numero(valor: str) -> float | str | None:
     return valor
 
 
-def cargar_ejecucion(carpeta: Path) -> tuple[dict, dict[str, dict]]:
+def cargar_ejecucion(carpeta: Path):
     """meta.json y resultados.csv de una ejecución ({grupo: fila})."""
     for nombre in ("meta.json", "resultados.csv"):
         if not (carpeta / nombre).exists():
@@ -67,24 +56,33 @@ def cargar_ejecucion(carpeta: Path) -> tuple[dict, dict[str, dict]]:
     return meta, resultados
 
 
-def escribir_tabla(salida: Path, nombre: str, filas: list[dict], columnas: list[str], con_signo: tuple[str, ...] = ()) -> None:
-    """La tabla en Markdown (sin las columnas que están vacías en todas las filas)."""
+def piezas_anadidas(conf: dict):
+    """Lo añadido a la búsqueda base, p. ej. "filtros, rerank (peso 1.0, 30 candidatos)"."""
+    piezas = []
+    if conf["filtros"]:
+        piezas.append("filtros")
+    if conf["rerank"]:
+        piezas.append(f"rerank ({conf['rerank']})")
+    if conf["reformulacion"]:
+        piezas.append(f"reformulación ({conf['reformulacion']})")
+    return ", ".join(piezas) if piezas else "nada"
+
+
+def escribir_tabla(salida: Path, nombre: str, filas: list[dict], columnas: list[str], con_signo: tuple[str, ...] = ()):
+    """La tabla en Markdown, sin las columnas vacías en todas las filas."""
     columnas = [c for c in columnas if any(f.get(c) is not None for f in filas)]
     (salida / f"{nombre}.md").write_text("\n".join(tabla_md(filas, columnas, con_signo=con_signo)) + "\n", encoding="utf-8")
+    print(f"  {salida / f'{nombre}.md'}")
 
 
-def guardar_figura(figura, ruta: Path) -> None:
+def guardar_figura(figura, ruta: Path):
     figura.tight_layout()
     figura.savefig(ruta, dpi=150)
     plt.close(figura)
     print(f"  {ruta}")
 
 
-# =============================================================================
-# LAS CUATRO ÓRDENES
-# =============================================================================
-
-def tabla(carpetas: list[Path], salida: Path) -> None:
+def tabla(carpetas: list[Path], salida: Path):
     """Una fila por ejecución, cada una con su propio k principal."""
     filas = []
     for carpeta in carpetas:
@@ -110,10 +108,9 @@ def tabla(carpetas: list[Path], salida: Path) -> None:
             "posible fuga": reform.get("posible_fuga"),
         })
     escribir_tabla(salida, "tabla", filas, list(filas[0]))
-    print(f"  {salida / 'tabla.md'}")
 
 
-def curva(carpetas: list[Path], salida: Path, fuente: str) -> None:
+def curva(carpetas: list[Path], salida: Path, fuente: str):
     """Recall@k frente a k, una línea por ejecución."""
     grupo = "total" if fuente == "total" else f"fuente:{fuente}"
     figura, eje = plt.subplots(figsize=(7, 4))
@@ -124,7 +121,7 @@ def curva(carpetas: list[Path], salida: Path, fuente: str) -> None:
         todos_ks.update(ks)
         principales.add(meta["k_principal"])
         eje.plot(ks, [res[grupo][f"Recall@{k}"] for k in ks], marker="o", label=carpeta.name)
-    # Línea discontinua en el k principal (los chunks de cada fuente que recibe el LLM).
+    # Línea discontinua en el k principal
     for i, k in enumerate(sorted(principales)):
         eje.axvline(k, color="grey", linestyle="--", linewidth=1,
                     label="k principal (lo que recibe el LLM)" if i == 0 else None)
@@ -134,13 +131,13 @@ def curva(carpetas: list[Path], salida: Path, fuente: str) -> None:
     eje.set_ylim(0, 1.02)
     eje.set_title(f"Recall@k ({'total' if fuente == 'total' else fuente})")
     eje.grid(alpha=0.3)
-    eje.legend(loc="lower right")  # abajo a la derecha las curvas suelen estar altas: no tapa nada
+    eje.legend(loc="lower right")  # ahí las curvas ya están altas y no las tapa
     guardar_figura(figura, salida / f"curva_{fuente}.png")
 
 
-def diferencias(comparaciones: list[Path], salida: Path) -> None:
-    """Tabla y figura de varias comparaciones de comparar.py (solo el total). En dev, la
-    figura solo tiene el punto de la diferencia; en test, también la barra del IC 95 %."""
+def diferencias(comparaciones: list[Path], salida: Path):
+    """Tabla y figura con el total de varias comparaciones: un punto por diferencia y, en
+    test, una barra con su IC 95 %."""
     filas = []
     for ruta in comparaciones:
         if not ruta.exists():
@@ -151,16 +148,15 @@ def diferencias(comparaciones: list[Path], salida: Path) -> None:
             if fila["grupo"] == "total":
                 filas.append({"comparacion": nombre, **{c: numero(v) for c, v in fila.items() if c != "grupo"}})
     escribir_tabla(salida, "diferencias", filas, list(filas[0]), con_signo=("diferencia", "ic95_inf", "ic95_sup"))
-    print(f"  {salida / 'diferencias.md'}")
 
-    # Un panel por métrica: punto = diferencia media, barra = IC 95 %, línea en el 0.
+    # Un panel por métrica
     nombres = list(dict.fromkeys(f["comparacion"] for f in filas))
     figura, ejes = plt.subplots(1, len(METRICAS), figsize=(4 * len(METRICAS), 0.6 * len(nombres) + 1.5), sharey=True)
     for eje, metrica in zip(ejes, METRICAS):
         de_metrica = {f["comparacion"]: f for f in filas if f["metrica"] == metrica}
         for y, nombre in enumerate(nombres):
             f = de_metrica[nombre]
-            if f.get("ic95_inf") is not None:  # el IC solo existe en las comparaciones de test
+            if f.get("ic95_inf") is not None:  # solo en test
                 eje.plot([f["ic95_inf"], f["ic95_sup"]], [y, y], color="tab:blue")
             eje.plot(f["diferencia"], y, "o", color="tab:blue")
         eje.axvline(0, color="grey", linestyle="--")
@@ -174,8 +170,8 @@ def diferencias(comparaciones: list[Path], salida: Path) -> None:
     guardar_figura(figura, salida / "diferencias.png")
 
 
-def tipos(carpetas: list[Path], salida: Path) -> None:
-    """Recall@k por tipo de pregunta: tabla y barras agrupadas, una barra por ejecución."""
+def tipos(carpetas: list[Path], salida: Path):
+    """Recall@k por tipo de pregunta: tabla y barras, una por ejecución."""
     datos = {}
     for carpeta in carpetas:
         meta, res = cargar_ejecucion(carpeta)
@@ -186,7 +182,6 @@ def tipos(carpetas: list[Path], salida: Path) -> None:
     lista_tipos = sorted({t for por_tipo in datos.values() for t in por_tipo})
     filas = [{"tipo": t, **{nombre: datos[nombre].get(t) for nombre in datos}} for t in lista_tipos]
     escribir_tabla(salida, "tipos", filas, ["tipo", *datos])
-    print(f"  {salida / 'tipos.md'}")
 
     figura, eje = plt.subplots(figsize=(1.6 * len(lista_tipos) + 2, 4))
     ancho = 0.8 / len(datos)
@@ -201,11 +196,7 @@ def tipos(carpetas: list[Path], salida: Path) -> None:
     guardar_figura(figura, salida / "tipos.png")
 
 
-# =============================================================================
-# LÍNEA DE COMANDOS
-# =============================================================================
-
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser(description="Tablas y figuras para la memoria a partir de resultados guardados.")
     parser.add_argument("orden", choices=["tabla", "curva", "diferencias", "tipos"])
     parser.add_argument("rutas", nargs="+", type=Path,
@@ -215,14 +206,10 @@ def main() -> None:
     args = parser.parse_args()
 
     args.salida.mkdir(parents=True, exist_ok=True)
-    if args.orden == "tabla":
-        tabla(args.rutas, args.salida)
-    elif args.orden == "curva":
+    if args.orden == "curva":
         curva(args.rutas, args.salida, args.fuente)
-    elif args.orden == "diferencias":
-        diferencias(args.rutas, args.salida)
     else:
-        tipos(args.rutas, args.salida)
+        {"tabla": tabla, "diferencias": diferencias, "tipos": tipos}[args.orden](args.rutas, args.salida)
 
 
 if __name__ == "__main__":

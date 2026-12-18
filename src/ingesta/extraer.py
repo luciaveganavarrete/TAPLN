@@ -6,7 +6,8 @@ Escribe datos/crudo/<titulo>_<tipo>.pages.jsonl con una línea por página:
 huecos entre líneas. `text` es el texto de la página tal cual, solo para revisarlo a mano.
 
 Uso, desde la raíz del proyecto:
-    uv run python -m ingesta.extraer [--config src/config/ingesta.toml] [--titulo hp1]
+    uv run python -m ingesta.extraer [--titulo hp1]
+La configuración es siempre src/config/ingesta.toml.
 """
 
 import argparse
@@ -16,9 +17,10 @@ from pathlib import Path
 import pdfplumber
 
 from comun.archivos import cargar_toml, fuentes_por_titulo, ruta
+from ingesta.utilidades import CONFIG_INGESTA
 
 
-def extraer_pdf(ruta_pdf: Path, ruta_salida: Path) -> int:
+def extraer_pdf(ruta_pdf: Path, ruta_salida: Path):
     """Escribe el JSONL de páginas de un PDF y devuelve el nº de páginas."""
     ruta_salida.parent.mkdir(parents=True, exist_ok=True)
     with pdfplumber.open(ruta_pdf) as pdf, ruta_salida.open("w", encoding="utf-8") as f:
@@ -37,12 +39,11 @@ def extraer_pdf(ruta_pdf: Path, ruta_salida: Path) -> int:
         return len(pdf.pages)
 
 
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser(description="Extrae el texto crudo de los PDFs")
-    parser.add_argument("--config", default="src/config/ingesta.toml")
     parser.add_argument("--titulo", default=None, help="Solo este título (por defecto, todos)")
     args = parser.parse_args()
-    config = cargar_toml(args.config)
+    config = cargar_toml(CONFIG_INGESTA)
 
     for titulo, por_tipo in fuentes_por_titulo(config, args.titulo).items():
         for tipo, fuente in por_tipo.items():

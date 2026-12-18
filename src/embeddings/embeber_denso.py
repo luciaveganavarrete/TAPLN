@@ -1,213 +1,108 @@
-"""Embeddings densos (semánticos) de los chunks: un índice por `source` (book, script).
+"""Fase 4b: índice denso (búsqueda semántica), uno por fuente (book y script).
 
-QUÉ HACE
-    Convierte el texto de cada chunk en un vector con un modelo de sentence-transformers.
-    Dos textos con significado parecido quedan cerca en el espacio vectorial aunque no
-    compartan palabras ("scar" vs "mark on his forehead"). Es lo que BM25 no puede hacer;
-    BM25, en cambio, acierta con nombres propios y términos raros. Por eso se usan juntos.
+Convierte cada chunk en un vector con un modelo de sentence-transformers. Dos textos con
+el mismo significado quedan cerca aunque no compartan palabras ("scar" y "mark on his
+forehead"), justo donde BM25 falla; BM25 acierta con los nombres propios. Por eso se usan
+los dos y se combinan en la búsqueda con RRF.
 
-POR QUÉ UN ÍNDICE POR SOURCE
-    Mismo motivo que en BM25: el libro y el guion se rankean por separado y se fusionan
-    después con RRF en buscar.py. Cada source tiene su matriz y su lista de chunk_ids.
+Salidas, en la carpeta "embeddings" de [salidas]:
+    <source>_densos.npy:  matriz float32 (n_chunks x dimensión), filas de norma 1
+    <source>_densos.json: modelo, prefijos, dimensión, huella de los chunks y chunk_ids
+                          (chunk_ids[i] es el chunk de la fila i)
+El prefijo de consulta se guarda en el índice y la búsqueda lo lee de ahí, así que siempre
+busca con el mismo modelo y prefijo con los que se creó la matriz.
 
-SALIDAS (datos/embeddings/, una pareja por source)
-    <source>_densos.npy  : matriz float32 (n_chunks x dim), filas normalizadas (L2)
-    <source>_densos.json : modelo, prefijos usados, dimension y chunk_ids
-                           (chunk_ids[i] es el chunk de la fila i de la matriz)
-
-CONFIGURACIÓN (recuperacion.toml)
-    [denso]
-    modelo = "BAAI/bge-base-en-v1.5"
-    batch_size = 32
-    prefijo_consulta = "Represent this sentence for searching relevant passages: "
-    prefijo_documento = ""          # opcional; e5 y nomic lo necesitan (ver abajo)
-
-USO (desde la raíz del proyecto)
-    python src/embeddings/embeber_denso.py --config src/config/recuperacion.toml
-    python src/embeddings/embeber_denso.py --source book
-
-IMPORTANTE: si cambias de modelo (o de prefijo de documento), borra antes los
-<source>_densos.* y regenera. Un .npy de un modelo con un .json de otro darían
-resultados sin sentido sin lanzar ningún error.
+Uso, desde la raíz del proyecto:
+    uv run python src/embeddings/embeber_denso.py [--config src/config/recuperacion.toml] [--source book]
 """
-
-from __future__ import annotations
 
 import argparse
 import json
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
+# Se ejecuta por ruta (python src/embeddings/...): añade src/ para poder importar comun/
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from comun.archivos import cargar_toml  # noqa: E402
 from comun.chunks import chunks_por_source, huella_chunks  # noqa: E402
 
 
-@dataclass(frozen=True)
-class ParametrosDenso:
-    """Configuración del modelo y los prefijos de una indexación densa."""
-
-    nombre_modelo: str
-    batch_size: int
-    prefijo_consulta: str
-    prefijo_documento: str
-
-    @classmethod
-    def desde_config(cls, config: dict) -> "ParametrosDenso":
-        """Lee [denso] y falla si falta el modelo.
-
-        El modelo NO tiene valor por defecto en el código. Antes lo tenía (mpnet) y el
-        toml usaba otro (bge): un desajuste así provocó que se consultase con el prefijo
-        de un modelo distinto al del índice. Mejor fallar con un mensaje claro.
-        """
-        parametros = config.get("denso", {})
-        if "modelo" not in parametros:
-            sys.exit("Falta [denso] modelo = ... en recuperacion.toml")
-
-        return cls(
-            nombre_modelo=parametros["modelo"],
-            batch_size=int(parametros.get("batch_size", 32)),
-            prefijo_consulta=parametros.get("prefijo_consulta", ""),
-            prefijo_documento=parametros.get("prefijo_documento", ""),
-        )
+def _avisar_si_hay_truncado(fuente: str, textos: list[str], modelo):
+    """Avisa si algún chunk pasa del máximo de tokens del modelo (512 en bge): el modelo
+    cortaría el resto sin decir nada y esa parte no contaría en su vector."""
+    longitudes = [len(ids) for ids in modelo.tokenizer(textos)["input_ids"]]
+    truncados = sum(1 for n in longitudes if n > modelo.max_seq_length)
+    if truncados:
+        print(f"  AVISO {fuente}: {truncados} chunks superan {modelo.max_seq_length} tokens "
+              f"(máx. {max(longitudes)}) y se truncarán")
 
 
-class IndexadorDenso:
-    """Genera las matrices densas de todas las fuentes solicitadas."""
+def _indexar_fuente(config: dict, fuente: str, modelo, denso: dict, carpeta: Path):
+    """Codifica los chunks de una fuente y guarda la matriz y sus metadatos."""
+    chunks = chunks_por_source(config, fuente)
+    if not chunks:
+        print(f"{fuente}: sin chunks, se omite")
+        return
+    chunk_ids = [c["chunk_id"] for c in chunks]
+    if len(chunk_ids) != len(set(chunk_ids)):  # el id dice qué fila es cada chunk
+        sys.exit(f"{fuente}: hay chunk_id repetidos")
 
-    def __init__(self, config: dict, source: str | None = None):
-        self.config = config
-        self.fuentes = self._resolver_fuentes(source)
-        self.parametros = ParametrosDenso.desde_config(config)
-        self.carpeta_salida = Path(config["salidas"]["embeddings"])
+    prefijo_documento = denso.get("prefijo_documento", "")
+    textos = [prefijo_documento + c["text"] for c in chunks]
+    _avisar_si_hay_truncado(fuente, textos, modelo)
 
-    def ejecutar(self) -> None:
-        """Carga el modelo una vez y escribe el índice de cada fuente."""
-        print(f"Cargando modelo {self.parametros.nombre_modelo} ...")
-        modelo = self._cargar_modelo()
-        self.carpeta_salida.mkdir(parents=True, exist_ok=True)
+    # Vectores de norma 1: el coseno es un producto escalar (matriz @ consulta)
+    matriz = modelo.encode(
+        textos, batch_size=int(denso.get("batch_size", 32)), normalize_embeddings=True, show_progress_bar=True
+    ).astype(np.float32, copy=False)
 
-        for fuente in self.fuentes:
-            self._indexar_fuente(fuente, modelo)
-
-    def _resolver_fuentes(self, source: str | None) -> list[str]:
-        """Valida `source` y devuelve las fuentes que hay que indexar."""
-        fuentes_disponibles = list(self.config["sources"])
-        if not source:
-            return fuentes_disponibles
-
-        if source not in fuentes_disponibles:
-            sys.exit(
-                f"{source!r} no está en sources "
-                f"(sources: {', '.join(fuentes_disponibles)})"
-            )
-        return [source]
-
-    def _cargar_modelo(self):
-        """Importa y carga SentenceTransformer de forma perezosa.
-
-        La importación va aquí dentro para que importar este módulo (tests, buscar.py)
-        no cargue torch.
-        (Para nomic o gte-v1.5 haría falta trust_remote_code=True.)
-        """
-        from sentence_transformers import SentenceTransformer
-
-        return SentenceTransformer(self.parametros.nombre_modelo)
-
-    def _indexar_fuente(self, fuente: str, modelo) -> None:
-        """Codifica y guarda los chunks de una única fuente."""
-        chunks_fuente = chunks_por_source(self.config, fuente)
-        if not chunks_fuente:
-            print(f"{fuente}: sin chunks, se omite")
-            return
-
-        # Los ids definen qué fila es cada chunk: si se repiten, la búsqueda sería ambigua.
-        chunk_ids = [chunk["chunk_id"] for chunk in chunks_fuente]
-        if len(chunk_ids) != len(set(chunk_ids)):
-            sys.exit(f"{fuente}: hay chunk_id repetidos")
-
-        textos = [
-            self.parametros.prefijo_documento + chunk["text"]
-            for chunk in chunks_fuente
-        ]
-        self._avisar_si_hay_truncado(fuente, textos, modelo)
-
-        # normalize_embeddings=True: vectores de norma 1. Opciones barajadas:
-        #   a) Sin normalizar y dividir por la norma en cada búsqueda: más trabajo y
-        #      fácil de olvidar en un lado.
-        #   b) Normalizar aquí (la elegida): el coseno pasa a ser un producto escalar
-        #      (matriz @ consulta), que es justo lo que hace buscar.py.
-        matriz_densa = modelo.encode(
-            textos,
-            batch_size=self.parametros.batch_size,
-            normalize_embeddings=True,
-            show_progress_bar=True,
-        ).astype(np.float32, copy=False)
-
-        self._guardar_indice(fuente, matriz_densa, chunk_ids, huella_chunks(chunks_fuente))
-        print(f"{fuente}: {matriz_densa.shape[0]} chunks x {matriz_densa.shape[1]} dim")
-
-    def _avisar_si_hay_truncado(self, fuente: str, textos: list[str], modelo) -> None:
-        """Avisa si algún texto supera el máximo de tokens del modelo.
-
-        Cada modelo tiene un máximo (mpnet 384, bge 512) y lo que lo supera se corta
-        EN SILENCIO, con lo que parte del chunk no contaría en su vector. Nuestras
-        longitudes son una estimación (palabras x 1,5), así que se mide con el
-        tokenizador real del modelo.
-        """
-        longitudes_tokens = [
-            len(tokens) for tokens in modelo.tokenizer(textos)["input_ids"]
-        ]
-        chunks_truncados = sum(
-            1 for longitud in longitudes_tokens if longitud > modelo.max_seq_length
-        )
-
-        if chunks_truncados:
-            print(
-                f"  AVISO {fuente}: {chunks_truncados} chunks superan "
-                f"{modelo.max_seq_length} tokens "
-                f"(máx. {max(longitudes_tokens)}) y se truncarán"
-            )
-
-    def _guardar_indice(
-        self,
-        fuente: str,
-        matriz_densa: np.ndarray,
-        chunk_ids: list[str],
-        huella: str,
-    ) -> None:
-        """Escribe la matriz .npy y sus metadatos .json."""
-        np.save(self.carpeta_salida / f"{fuente}_densos.npy", matriz_densa)
-
-        metadatos = {
-            "source": fuente,
-            "modelo": self.parametros.nombre_modelo,
-            "prefijo_consulta": self.parametros.prefijo_consulta,
-            "prefijo_documento": self.parametros.prefijo_documento,
-            "huella_chunks": huella,
-            "dimension": int(matriz_densa.shape[1]),
-            "n_chunks": int(matriz_densa.shape[0]),
-            "chunk_ids": chunk_ids,
-        }
-        (self.carpeta_salida / f"{fuente}_densos.json").write_text(
-            json.dumps(metadatos, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+    np.save(carpeta / f"{fuente}_densos.npy", matriz)
+    metadatos = {
+        "source": fuente,
+        "modelo": denso["modelo"],
+        "prefijo_consulta": denso.get("prefijo_consulta", ""),
+        "prefijo_documento": prefijo_documento,
+        "huella_chunks": huella_chunks(chunks),
+        "dimension": int(matriz.shape[1]),
+        "n_chunks": int(matriz.shape[0]),
+        "chunk_ids": chunk_ids,
+    }
+    (carpeta / f"{fuente}_densos.json").write_text(json.dumps(metadatos, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"{fuente}: {matriz.shape[0]} chunks x {matriz.shape[1]} dim")
 
 
-def embeber_denso(config: dict, source: str | None = None) -> None:
-    """Punto de entrada compatible con el resto del proyecto."""
-    IndexadorDenso(config, source).ejecutar()
+def embeber_denso(config: dict, source: str | None = None):
+    """Carga el modelo una vez y genera el índice denso de cada fuente (o solo de `source`).
+
+    El modelo no tiene valor por defecto en el código.
+    """
+    fuentes = list(config["sources"])
+    if source:
+        if source not in fuentes:
+            sys.exit(f"{source!r} no está en sources (sources: {', '.join(fuentes)})")
+        fuentes = [source]
+    denso = config.get("denso", {})
+    if "modelo" not in denso:
+        sys.exit("Falta [denso] modelo = ... en recuperacion.toml")
+
+    # Importación aquí dentro: importar este módulo no carga torch
+    from sentence_transformers import SentenceTransformer
+
+    print(f"Cargando modelo {denso['modelo']} ...")
+    modelo = SentenceTransformer(denso["modelo"])
+    carpeta = Path(config["salidas"]["embeddings"])
+    carpeta.mkdir(parents=True, exist_ok=True)
+    for fuente in fuentes:
+        _indexar_fuente(config, fuente, modelo, denso, carpeta)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Genera los embeddings densos por source.")
+def main():
+    parser = argparse.ArgumentParser(description="Genera los embeddings densos por fuente.")
     parser.add_argument("--config", default="src/config/recuperacion.toml")
-    parser.add_argument("--source", default=None, choices=["book", "script"])
+    parser.add_argument("--source", default=None, choices=["book", "script"], help="Solo esta fuente")
     args = parser.parse_args()
     embeber_denso(cargar_toml(args.config), source=args.source)
 

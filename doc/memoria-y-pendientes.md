@@ -41,14 +41,8 @@ El cómo funciona cada pieza ya está en el código y en el README. Aquí solo q
 
 ## 1.4 Código
 
-- [ ] `tests/test_segmentar.py` importa `crear_contador` de `chunking.segmentar`, pero ahora está en `trocear.py` y recibe el nombre del modelo.
-- [ ] `tests/test_metricas.py` importa `prueba_signos`, que ya no existe en `metricas.py`.
-- [ ] `pyproject.toml`: falta `evaluacion` en `module-name`.
-- [ ] README: quitar «palabras × 1,5» (ahora se usa el tokenizador real), la mención a `colab_evaluacion.ipynb` y la lista de tests, que solo nombra uno.
-- [ ] `embeber_denso.py`: su docstring también habla de «palabras × 1,5».
-- [ ] `libro.py`: quitar el comentario «OJO!!!!».
 - [ ] Revisar las citas si la fidelidad del juez sale baja.
-- [ ] Notebooks (los gestiona el compañero): citan `doc/guia-anotacion.md`, que ahora está en `src/evaluacion/guia-anotacion.md`.
+- [ ] Notebooks (los gestiona el compañero): citan `doc/guia-anotacion.md`, que ahora está en `src/evaluacion/guia-anotacion.md`, y `colab_juez*` copian el test set a `evaluacion/testset/testset.jsonl` en vez de `src/evaluacion/testset.jsonl`.
 
 ## 1.5 Entrega (checklist del enunciado)
 
@@ -83,11 +77,11 @@ Criterios de evaluación: investigación previa, comprensión, iniciativa proban
 
 | Título | Libro | Guion |
 |---|---|---|
-| hp1 | *Sorcerer's Stone*: 17 capítulos, 2.955 párrafos, 468 chunks | 133 escenas (numeradas de 1 a 191), 191 chunks |
-| hp2 | *Chamber of Secrets*: 18 capítulos, 3.186 párrafos, 513 chunks | 119 escenas, 192 chunks |
-| hp3 | *Prisoner of Azkaban*: 22 capítulos, 4.172 párrafos, 653 chunks | 140 escenas, 208 chunks |
+| hp1 | *Sorcerer's Stone*: 17 capítulos, 2.955 párrafos, 442 chunks | 133 escenas (numeradas de 1 a 191), 198 chunks |
+| hp2 | *Chamber of Secrets*: 18 capítulos, 3.186 párrafos, 491 chunks | 119 escenas, 196 chunks |
+| hp3 | *Prisoner of Azkaban*: 22 capítulos, 4.172 párrafos, 633 chunks | 140 escenas, 216 chunks |
 
-- Índices: libro con 1.634 chunks y 10.787 términos; guion con 591 chunks y 6.785 términos.
+- Índices: libro con 1.566 chunks y 10.787 términos; guion con 610 chunks y 6.789 términos (chunks contados con el tokenizador real).
 - Los saltos de numeración de las escenas son escenas marcadas como `OMITTED` en el original. No se ha perdido texto.
 
 **Principios de diseño** (explican muchas decisiones concretas)
@@ -198,7 +192,7 @@ EVALUACIÓN
   - Si no cabe, cada trozo repite la cabecera de la escena.
   - Se prefiere cortar antes de una acción (cambio de momento) si el trozo conserva al menos el 60 % del objetivo.
   - El solape conserva el nombre del personaje que habla.
-- **Cabecera del libro** `[HP1 - BOOK - Chapter 4: The Keeper of the Keys]`. Da contexto a «he» o «the giant» sin llamar a un LLM. Al ampliar a tres títulos se vio que se añadía después de empaquetar y que 11 chunks pasaban del máximo (hasta 467 tokens). Ahora cuenta dentro del máximo: los mayores quedan en 440, 438 y 446, con un 6 % más de chunks.
+- **Cabecera del libro** `[HP1 - BOOK - Chapter 4: The Keeper of the Keys]`. Da contexto a «he» o «the giant» sin llamar a un LLM. Al ampliar a tres títulos se vio que se añadía después de empaquetar y que 11 chunks pasaban del máximo (hasta 467 tokens). Ahora cuenta dentro del máximo. Con la configuración actual, el chunk de libro más grande mide 438, 439 y 448 tokens en hp1, hp2 y hp3.
 - Descartado por ahora: añadir a cada chunk un resumen del capítulo o la escena hecho con un LLM (*contextual retrieval*, B5-c/d). Obliga a hacer muchas llamadas.
 
 ## 2.6 Fase 4: indexado

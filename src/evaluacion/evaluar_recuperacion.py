@@ -1,29 +1,22 @@
-"""Mide la BÚSQUEDA sobre el test set: ¿salen los pasajes correctos, y en qué puesto?
+"""Mide la búsqueda sobre el test set: ¿salen los pasajes de la evidencia, y en qué puesto?
 
-No genera respuestas ni usa el LLM (salvo para reformular, con --reformular). Cada pregunta
-pasa por BuscadorHibrido.buscar_pregunta(), la misma búsqueda que usa el sistema.
+    uv run python src/evaluacion/evaluar_recuperacion.py --modo hibrido --salida resultados/busqueda/a1_hibrido
 
-Una ejecución = una configuración. Por defecto, solo la búsqueda del --modo elegido; cada
-pieza se añade con su opción (--filtros, --rerank, --reformular), sin mirar el toml. Para
-comparar dos ejecuciones guardadas: comparar.py. Experimentos y métricas:
-src/evaluacion/experimentos.md.
+Cada pregunta pasa por BuscadorHibrido.buscar_pregunta, la misma búsqueda del sistema, sin
+generar respuestas. Una ejecución es una configuración: la búsqueda del --modo y solo las
+piezas que se pidan (--filtros, --rerank, --reformular), diga lo que diga el toml.
 
-MÉTRICAS (solo preguntas con evidencia; cada unidad se busca en el ranking de SU fuente)
-    Hit@k, Recall@k, MRR y nDCG@k, con k = chunks de cada fuente que recibe el LLM (--k).
+Métricas (solo preguntas con evidencia; cada unidad se busca en el ranking de su fuente):
+Hit@k, Recall@k, MRR y nDCG@k, con k principal = chunks por fuente que recibe el LLM (--k).
 
-USO (desde la raíz del proyecto)
-    python src/evaluacion/evaluar_recuperacion.py --modo hibrido --salida resultados/a1_hibrido
-
-SALIDA (en --salida)
-    resultados.csv      una fila por grupo (total, fuente:book, fuente:script, tipo:<tipo>) y una
-                        columna por métrica y k. Los grupos se solapan: las filas no suman.
-    por_pregunta.csv    una fila por pregunta: consulta, filtros, puesto de cada pasaje de la
-                        evidencia y las métricas con el k principal (lo que usa comparar.py)
-    meta.json           qué se ejecutó (comando, test set y su sha256, configuración) y la
-                        mediana de segundos por pregunta (con la reformulación en caché, sin el LLM)
+Salida, en --salida:
+    resultados.csv    una fila por grupo (total, fuente:<f>, tipo:<t>; se solapan) y una
+                      columna por métrica y k
+    por_pregunta.csv  consulta, filtros, puesto de cada unidad de evidencia y las métricas
+                      con el k principal (lo que lee comparar.py)
+    meta.json         qué se ejecutó (comando, sha256 del test set, configuración) y la
+                      mediana de segundos por pregunta
 """
-
-from __future__ import annotations
 
 import argparse
 import hashlib
@@ -35,8 +28,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent
-sys.path.append(str(SRC))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from busqueda.buscar import CANDIDATOS_POR_RANKING, MODOS, BuscadorHibrido  # noqa: E402
 from comun.archivos import cargar_toml  # noqa: E402
@@ -56,22 +48,14 @@ from evaluacion.metricas import (  # noqa: E402
 )
 
 CONFIG_POR_DEFECTO = "src/config/recuperacion.toml"
-# Valores de k que se miden (más el de --k). Llegan hasta 20 para tener la curva de
-# Recall@k, que sirve para elegir por_source.
+# k que se miden, además del de --k. Llegan a 20 para la curva de Recall@k (elegir por_source).
 KS = (1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20)
 FUENTES = ("book", "script")
 
 
-# =============================================================================
-# CONFIGURACIÓN DEL EXPERIMENTO
-# =============================================================================
-
-def config_del_experimento(args: argparse.Namespace) -> dict:
-    """El toml con lo que dicen las opciones encima.
-
-    Los interruptores (modo y el "activa" de filtros, rerank y reformulación) se ponen
-    siempre desde las opciones: así la configuración guardada en meta.json dice exactamente
-    lo que se ejecutó, aunque el toml diga otra cosa."""
+def config_del_experimento(args: argparse.Namespace):
+    """El toml con las opciones encima. Los interruptores (modo y el "activa" de cada pieza)
+    salen siempre de las opciones, para que meta.json diga exactamente lo que se ejecutó."""
     config = cargar_toml(args.config)
     config["busqueda"]["modo"] = args.modo
     config["filtros"]["activa"] = args.filtros
@@ -88,8 +72,8 @@ def config_del_experimento(args: argparse.Namespace) -> dict:
     return config
 
 
-def describir(args: argparse.Namespace, config: dict) -> dict:
-    """Lo que distingue esta ejecución de otras (va a meta.json y a los resúmenes)."""
+def describir(args: argparse.Namespace, config: dict):
+    """Lo que distingue esta ejecución de otras (va a meta.json)."""
     return {
         "toml": args.config,
         "chunks": config["salidas"]["chunks"],
@@ -107,13 +91,11 @@ def describir(args: argparse.Namespace, config: dict) -> dict:
     }
 
 
-def ks_y_top(k: int, rerank: bool, rerank_candidatos: int) -> tuple[tuple[int, ...], int]:
-    """Qué k se miden y cuántos resultados por fuente se piden a la búsqueda.
+def ks_y_top(k: int, rerank: bool, rerank_candidatos: int):
+    """(k que se miden, resultados por fuente que se piden a la búsqueda).
 
-    Sin rerank, el orden no depende de cuántos se pidan: se piden tantos como el mayor k.
-    Con rerank sí (puntúa max(top, candidatos) chunks): se pide lo mismo que pediría el
-    sistema, max(k, candidatos), para que los k primeros sean exactamente los suyos; los k
-    mayores que eso no se pueden medir."""
+    Sin rerank el orden no depende de cuántos se pidan y se pide el mayor k. Con rerank sí:
+    se pide lo mismo que el sistema, max(k, candidatos), y los k mayores no se miden."""
     ks = tuple(sorted(set(KS) | {k}))
     if not rerank:
         return ks, max(ks)
@@ -121,18 +103,12 @@ def ks_y_top(k: int, rerank: bool, rerank_candidatos: int) -> tuple[tuple[int, .
     return tuple(x for x in ks if x <= top), top
 
 
-# =============================================================================
-# EVALUAR UNA PREGUNTA
-# =============================================================================
+def _medidas(medida: dict):
+    """rr, hit, recall y ndcg de evaluar_ranking, con las claves de k en texto (como en JSON)."""
+    return {"rr": medida["rr"], **{m: {str(k): v for k, v in medida[m].items()} for m in ("hit", "recall", "ndcg")}}
 
-def evaluar_pregunta(
-    buscador: BuscadorHibrido,
-    registro: dict,
-    unidades_por_chunk: dict[str, set[str]],
-    args: argparse.Namespace,
-    top: int,
-    ks: tuple[int, ...],
-) -> dict:
+
+def evaluar_pregunta(buscador: BuscadorHibrido, registro: dict, unidades_por_chunk: dict, args: argparse.Namespace, top: int, ks: tuple[int, ...]):
     """Busca una pregunta como lo hace el sistema y mide dónde sale su evidencia."""
     inicio = time.perf_counter()
     busqueda = buscador.buscar_pregunta(
@@ -171,31 +147,17 @@ def evaluar_pregunta(
 
     medida = evaluar_ranking(ranking, gold, unidades_por_chunk, ks)
     fila["puestos"] = medida["rango_unidad"]
-    fila["rr"] = medida["rr"]
-    fila["hit"] = {str(k): v for k, v in medida["hit"].items()}
-    fila["recall"] = {str(k): v for k, v in medida["recall"].items()}
-    fila["ndcg"] = {str(k): v for k, v in medida["ndcg"].items()}
-
-    # Las mismas medidas para cada fuente por separado (solo las fuentes con evidencia).
+    fila.update(_medidas(medida))
+    # Las mismas medidas en cada fuente con evidencia, por separado
     fila["por_fuente"] = {}
     for fuente in FUENTES:
         gold_fuente = [u for u in gold if fuente_de_unidad(u) == fuente]
         if gold_fuente:
-            m = evaluar_ranking(ranking, gold_fuente, unidades_por_chunk, ks)
-            fila["por_fuente"][fuente] = {
-                "rr": m["rr"],
-                "hit": {str(k): v for k, v in m["hit"].items()},
-                "recall": {str(k): v for k, v in m["recall"].items()},
-                "ndcg": {str(k): v for k, v in m["ndcg"].items()},
-            }
+            fila["por_fuente"][fuente] = _medidas(evaluar_ranking(ranking, gold_fuente, unidades_por_chunk, ks))
     return fila
 
 
-# =============================================================================
-# AGREGAR
-# =============================================================================
-
-def tabla_resultados(filas: list[dict], ks: tuple[int, ...]) -> list[dict]:
+def tabla_resultados(filas: list[dict], ks: tuple[int, ...]):
     """resultados.csv: una fila por grupo (total, cada fuente y cada tipo de pregunta)."""
     con_gold = [f for f in filas if f["n_gold"] > 0]
     grupos = [("total", con_gold)]
@@ -208,7 +170,7 @@ def tabla_resultados(filas: list[dict], ks: tuple[int, ...]) -> list[dict]:
     return [{"grupo": nombre, **agregar(grupo, ks)} for nombre, grupo in grupos]
 
 
-def tabla_por_pregunta(filas: list[dict], k: int) -> list[dict]:
+def tabla_por_pregunta(filas: list[dict], k: int):
     """por_pregunta.csv: una fila por pregunta, con las métricas del k principal."""
     tabla = []
     for f in filas:
@@ -235,15 +197,14 @@ def tabla_por_pregunta(filas: list[dict], k: int) -> list[dict]:
     return tabla
 
 
-def columnas_por_pregunta(k: int, reformular: bool) -> list[str]:
+def columnas_por_pregunta(k: int, reformular: bool):
     columnas = ["qid", "type", "variante", "title", "question", "consulta", "filtros", "n_gold",
                 "puestos_evidencia", "RR", f"Hit@{k}", f"Recall@{k}", f"nDCG@{k}"]
     return columnas + (["reformulada", "posible_fuga"] if reformular else [])
 
 
-def resumen_reformulacion(filas: list[dict]) -> dict:
-    """Cuántas reformulaciones fallaron, cuántas no cambiaron nada y cuántas pudieron
-    colar la respuesta (ver posible_fuga en metricas.py)."""
+def resumen_reformulacion(filas: list[dict]):
+    """Reformulaciones que fallaron, que no cambiaron nada y que pudieron colar la respuesta."""
     usadas = [f for f in filas if f["reformulacion"]["usada"]]
     return {
         "preguntas": len(filas),
@@ -254,11 +215,7 @@ def resumen_reformulacion(filas: list[dict]) -> dict:
     }
 
 
-# =============================================================================
-# LÍNEA DE COMANDOS
-# =============================================================================
-
-def leer_opciones() -> argparse.Namespace:
+def leer_opciones():
     parser = argparse.ArgumentParser(
         description="Mide la búsqueda sobre el test set (sin generar respuestas). "
         "Por defecto no añade nada a la búsqueda del --modo: cada pieza se añade con su opción."
@@ -290,7 +247,7 @@ def leer_opciones() -> argparse.Namespace:
     return args
 
 
-def main() -> None:
+def main():
     args = leer_opciones()
     config = config_del_experimento(args)
     ks, top = ks_y_top(args.k, args.rerank, int(config["rerank"]["candidatos"]))
@@ -327,7 +284,7 @@ def main() -> None:
         "top_pedido": top,
         "configuracion": configuracion,
         "preguntas_con_filtro": sum(1 for f in filas if f["filtros"]),
-        # Mediana (no media): la primera pregunta carga los modelos y tarda mucho más.
+        # Mediana: la primera pregunta carga los modelos y tarda mucho más
         "segundos_por_pregunta": round(statistics.median(f["segundos"] for f in filas), 3),
         "reformulacion": resumen_reformulacion(filas) if args.reformular else None,
         "config_recuperacion": config,

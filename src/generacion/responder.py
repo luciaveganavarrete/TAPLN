@@ -1,58 +1,41 @@
-"""Responder una pregunta con RAG: buscar chunks, montar el prompt, llamar al LLM, validar citas.
+"""Fase 6: responder una pregunta con RAG. Busca, monta el prompt, llama al LLM y revisa las citas.
 
-FLUJO
-    1. BuscadorHibrido.buscar_pregunta (busqueda/buscar.py) devuelve los mejores chunks
-       del libro y del guion por separado. La reformulación de la pregunta y los filtros
-       de título, capítulo o escena son cosa de la búsqueda: aquí solo se reciben los
-       chunks (y, para la salida, lo que hizo la búsqueda). El LLM que responde recibe
-       siempre la pregunta original.
-    2. Se quedan los `por_source` primeros de cada fuente ([contexto] de generacion.toml):
-       el libro y el guion se buscan y se rankean por separado, así que el LLM siempre ve
-       las dos y puede responder a las comparativas.
-    3. Se genera la respuesta según [estrategia] modo de generacion.toml:
-         "una_llamada"  prompt.construir_prompt con las dos fuentes -> 1 llamada al LLM.
-         "por_fuente"   prompt.construir_prompt_fuente con el libro (llamada 1) y con el
-                        guion (llamada 2). construir_prompt_conclusion las junta en la
-                        respuesta final (llamada 3) según lo que pida la pregunta, igual que
-                        la regla 5 de "una_llamada": compara si la pregunta compara, da solo
-                        una fuente si pregunta por una, y si no, responde juntando las dos.
-                        También cuando una o las dos no encontraron la respuesta: es el LLM
-                        quien lo dice o quien se abstiene.
-                        Excepción: si la búsqueda solo trae pasajes de una fuente (p. ej.,
-                        la pregunta pide un capítulo, que solo existe en el libro), solo se
-                        hace su llamada y su respuesta es la final: no hay nada que comparar.
-    4. prompt.validar_citas separa las citas válidas de las inventadas, sobre la respuesta
-       final (la que ve el usuario).
+1. BuscadorHibrido.buscar_pregunta trae los `por_source` mejores chunks de cada fuente
+   ([contexto] de generacion.toml). Cómo se busca (modo, filtros, rerank, reformulación) lo
+   decide recuperacion.toml; el LLM recibe siempre la pregunta original.
+2. Se genera según [estrategia] modo:
+     una_llamada  una llamada con los pasajes de las dos fuentes.
+     por_fuente   una llamada por fuente y una tercera que junta las dos respuestas. Si la
+                  búsqueda solo trae pasajes de una fuente (un filtro de capítulo solo
+                  existe en el libro), solo se llama a esa y su respuesta es la final.
+3. Sobre la respuesta final, la que ve el usuario, se separan las citas válidas de las
+   inventadas y se mira si es la frase de abstención.
 
-SALIDA (dict, serializable a JSON; las claves van en inglés porque es el contrato I4)
-    question, answer, contexts, citations (válidas), invented_citations, abstained,
-    empty, finish_reason, model, from_cache, prompt_tokens, completion_tokens, num_ctx
-    (los tres últimos: tokens reales que cuenta Ollama y contexto configurado)
-    retrieval_query (texto con el que se buscó; = question en el baseline) y rewrite
-    (detalle de la reformulación, o None si no se reformuló)
-    filters (prefijos de título, capítulo o escena con los que se filtró la búsqueda; [] si ninguno)
-    strategy ("una_llamada" o "por_fuente") y book_answer / script_answer (lo que respondió
-    cada llamada por fuente; None en "una_llamada" y en la fuente que no se llamó).
-    abstained es True si la respuesta final (la que ve el usuario) es la frase de abstención,
-    en las dos estrategias. En "por_fuente", prompt_tokens es el mayor de las llamadas (el
-    que puede no caber en num_ctx).
+Salida de responder() (contrato I4; claves en inglés):
+    question, answer
+    contexts                          chunks enviados al LLM, con sus posiciones en los rankings
+    citations, invented_citations     citas válidas e inventadas
+    abstained, empty                  respuesta de abstención / el modelo no devolvió texto
+    finish_reason, model, from_cache  de la última llamada al LLM
+    prompt_tokens, completion_tokens  tokens según Ollama: con varias llamadas, el prompt más
+    num_ctx                           largo (el que podría no caber) y la suma de las respuestas
+    retrieval_query, filters, rewrite consulta con la que se buscó, filtros y reformulación
+    strategy, book_answer, script_answer  estrategia y, en por_fuente, la respuesta de cada fuente
 
-PARA EVALUAR MUCHAS PREGUNTAS: crear UN Respondedor y llamar a .responder() en el bucle.
-La función answer() de abajo crea un Respondedor nuevo en cada llamada (más lento).
+Para muchas preguntas, crear un solo Respondedor y llamar a responder() en un bucle: el
+buscador y los índices se cargan una vez.
 """
-
-from __future__ import annotations
 
 import sys
 from dataclasses import asdict
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent
-sys.path.append(str(SRC))
+# Se importa desde scripts que se ejecutan por ruta: añade src/ para poder importar el resto
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from busqueda.buscar import BuscadorHibrido  # noqa: E402
 from comun.archivos import cargar_toml  # noqa: E402
-from comun.llm import RespuestaLLM, generar  # noqa: E402
+from comun.llm import generar  # noqa: E402
 from generacion.prompt import (  # noqa: E402
     construir_prompt,
     construir_prompt_conclusion,
@@ -61,76 +44,51 @@ from generacion.prompt import (  # noqa: E402
     validar_citas,
 )
 
-CONFIG_RECUPERACION_POR_DEFECTO = "src/config/recuperacion.toml"
-POR_SOURCE_POR_DEFECTO = 3
-
-# Campos de cada chunk que se guardan en la salida (el resto no hace falta).
+ESTRATEGIAS = ("una_llamada", "por_fuente")
 CAMPOS_CONTEXTO = ("chunk_id", "source", "text", "score", "rank_bm25", "rank_denso")
 
 
 class Respondedor:
-    """Recuperación + generación con un buscador y una configuración fijos."""
+    """Búsqueda + generación con una configuración fija."""
 
     def __init__(self, config: dict, config_recuperacion: dict | None = None):
-        """`config` es generacion.toml; `config_recuperacion` es recuperacion.toml ya cargado
-        (si no se pasa, se lee la ruta de [contexto] config_recuperacion)."""
+        """`config` es generacion.toml. `config_recuperacion` es recuperacion.toml ya cargado;
+        si no se da, se lee de la ruta de [contexto] config_recuperacion."""
         self.config = config
-        seccion = config.get("contexto", {})
-        self.por_source = int(seccion.get("por_source", POR_SOURCE_POR_DEFECTO))
-
-        # Estrategia de generación ([estrategia] modo). Sin la sección, la original.
+        self.por_source = int(config["contexto"]["por_source"])
         self.modo = config.get("estrategia", {}).get("modo", "una_llamada")
-
+        if self.modo not in ESTRATEGIAS:
+            sys.exit(f"[estrategia] modo = {self.modo!r}: usa {list(ESTRATEGIAS)}")
         if config_recuperacion is None:
-            ruta = seccion.get("config_recuperacion", CONFIG_RECUPERACION_POR_DEFECTO)
-            config_recuperacion = cargar_toml(ruta)
+            config_recuperacion = cargar_toml(config["contexto"].get("config_recuperacion", "src/config/recuperacion.toml"))
         self.buscador = BuscadorHibrido(config_recuperacion)
 
-    def responder(self, pregunta: str) -> dict:
-        """Responde una pregunta y devuelve el dict descrito en la cabecera del módulo.
-
-        Cómo se busca (modo, filtros, rerank y reformulación) lo decide recuperacion.toml:
-        aquí no se decide nada de eso."""
-        # Si una fuente se queda sin pasajes (p. ej. por un filtro de capítulo), su bloque
-        # llega vacío al prompt y es el LLM quien se abstiene, igual en las dos estrategias.
-        # Cómo se busca (modo, filtros, rerank, reformulación) lo decide recuperacion.toml.
+    def responder(self, pregunta: str):
+        """Responde una pregunta y devuelve el dict descrito al principio del módulo."""
         busqueda = self.buscador.buscar_pregunta(pregunta, top=self.por_source, source="ambos")
-        chunks_book = busqueda.bloques.get("book", [])
-        chunks_script = busqueda.bloques.get("script", [])
+        chunks = {"book": busqueda.bloques.get("book", []), "script": busqueda.bloques.get("script", [])}
 
         if self.modo == "por_fuente":
-            # Se pregunta a las fuentes que trajeron pasajes: con un filtro de capítulo solo
-            # llega el libro, con uno de escena solo el guion. Si no llega ninguna (capítulo
-            # o escena que no existen), a las dos, y la llamada 3 se abstiene.
-            chunks = {"book": chunks_book, "script": chunks_script}
-            fuentes = {fuente for fuente, lista in chunks.items() if lista} or {"book", "script"}
-            texto, por_fuente, llamadas = self._generar_por_fuente(
-                pregunta, {fuente: chunks[fuente] for fuente in chunks if fuente in fuentes}
-            )
-            # Se abstiene si la respuesta final (la que ve el usuario) es la frase de abstención,
-            # igual que en "una_llamada". Si todas las fuentes se abstienen y aun así la llamada
-            # 3 escribe algo, NO es una abstención: es una alucinación, y se ve comparando
-            # book_answer / script_answer con answer.
-            abstuvo = es_abstencion(texto)
-        else:  # "una_llamada": la original, sin cambios
-            prompt = construir_prompt(pregunta, chunks_book, chunks_script)
+            # Solo las fuentes con pasajes; si no hay ninguna (un capítulo que no existe),
+            # las dos, y la llamada final se abstiene
+            fuentes = [f for f in chunks if chunks[f]] or list(chunks)
+            texto, por_fuente, llamadas = self._generar_por_fuente(pregunta, {f: chunks[f] for f in fuentes})
+        else:
+            prompt = construir_prompt(pregunta, chunks["book"], chunks["script"])
             llamadas = [generar(prompt.sistema, prompt.usuario, self.config)]
             texto, por_fuente = llamadas[0].texto, {}
-            abstuvo = es_abstencion(texto)
 
-        contextos = chunks_book + chunks_script
-        ids_enviados = {chunk["chunk_id"] for chunk in contextos}
-        citas_validas, citas_inventadas = validar_citas(texto, ids_enviados)
-
+        contextos = chunks["book"] + chunks["script"]
+        validas, inventadas = validar_citas(texto, {c["chunk_id"] for c in contextos})
         return {
             "question": pregunta,
             "answer": texto,
-            "contexts": [
-                {campo: chunk[campo] for campo in CAMPOS_CONTEXTO} for chunk in contextos
-            ],
-            "citations": citas_validas,
-            "invented_citations": citas_inventadas,
-            "abstained": abstuvo,
+            "contexts": [{campo: c[campo] for campo in CAMPOS_CONTEXTO} for c in contextos],
+            "citations": validas,
+            "invented_citations": inventadas,
+            # En por_fuente, si las dos fuentes se abstienen y la llamada final escribe algo,
+            # no cuenta como abstención: es una alucinación (se ve en book_answer/script_answer)
+            "abstained": es_abstencion(texto),
             "empty": not texto.strip(),
             **_resumen_llamadas(llamadas),
             "retrieval_query": busqueda.consulta,
@@ -141,39 +99,24 @@ class Respondedor:
             "script_answer": por_fuente.get("script"),
         }
 
-    def _generar_por_fuente(
-        self, pregunta: str, chunks_por_fuente: dict[str, list[dict]]
-    ) -> tuple[str, dict[str, str], list[RespuestaLLM]]:
-        """Estrategia "por_fuente". `chunks_por_fuente` lleva las fuentes que pide la
-        pregunta. Devuelve (respuesta final, {fuente: lo que respondió su llamada}, llamadas
-        hechas al LLM)."""
-        llamadas: list[RespuestaLLM] = []
-        por_fuente: dict[str, str] = {}
-
-        # Llamadas 1 y 2 (o solo una): cada una ve SOLO los pasajes de su fuente.
+    def _generar_por_fuente(self, pregunta: str, chunks_por_fuente: dict[str, list[dict]]):
+        """Devuelve (respuesta final, {fuente: su respuesta}, llamadas hechas al LLM)."""
+        llamadas, por_fuente = [], {}
         for fuente, chunks in chunks_por_fuente.items():
             prompt = construir_prompt_fuente(pregunta, fuente, chunks)
-            llamada = generar(prompt.sistema, prompt.usuario, self.config)
-            llamadas.append(llamada)
-            por_fuente[fuente] = llamada.texto
+            llamadas.append(generar(prompt.sistema, prompt.usuario, self.config))
+            por_fuente[fuente] = llamadas[-1].texto
+        if len(por_fuente) == 1:  # una sola fuente: no hay nada que juntar
+            return llamadas[-1].texto, por_fuente, llamadas
 
-        # Solo una fuente trajo pasajes (filtro de capítulo o escena): no hay nada que
-        # juntar y su respuesta es la final.
-        if len(por_fuente) == 1:
-            return llamada.texto, por_fuente, llamadas
-
-        # Llamada 3: junta las dos respuestas según lo que pida la pregunta (o se abstiene si
-        # no hay ninguna).
         prompt = construir_prompt_conclusion(pregunta, por_fuente["book"], por_fuente["script"])
-        llamada = generar(prompt.sistema, prompt.usuario, self.config)
-        llamadas.append(llamada)
-        return llamada.texto, por_fuente, llamadas
+        llamadas.append(generar(prompt.sistema, prompt.usuario, self.config))
+        return llamadas[-1].texto, por_fuente, llamadas
 
 
-def _resumen_llamadas(llamadas: list[RespuestaLLM]) -> dict:
-    """Las claves de la salida que vienen del LLM. Con varias llamadas, prompt_tokens es el
-    mayor (el que puede no caber en num_ctx), completion_tokens la suma y el resto, de la
-    última llamada. Con una sola llamada ("una_llamada") dan lo mismo que antes."""
+def _resumen_llamadas(llamadas: list):
+    """Claves de la salida que vienen del LLM. prompt_tokens es el mayor de las llamadas,
+    completion_tokens la suma y el resto, de la última llamada."""
     ultima = llamadas[-1]
     prompts = [r.tokens_prompt for r in llamadas if r.tokens_prompt is not None]
     respuestas = [r.tokens_respuesta for r in llamadas if r.tokens_respuesta is not None]
@@ -185,9 +128,3 @@ def _resumen_llamadas(llamadas: list[RespuestaLLM]) -> dict:
         "completion_tokens": sum(respuestas) if respuestas else None,
         "num_ctx": ultima.num_ctx,
     }
-
-
-def answer(question: str, config: dict) -> dict:
-    """Punto de entrada del contrato I4. Crea un Respondedor en cada llamada: para
-    muchas preguntas, usa un Respondedor y su método responder()."""
-    return Respondedor(config).responder(question)

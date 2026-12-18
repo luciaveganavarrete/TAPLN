@@ -1,25 +1,16 @@
-"""Cliente de Ollama (el LLM local), compartido por la generación y la búsqueda.
+"""Cliente de Ollama: generar() manda un prompt al LLM local y devuelve su respuesta.
 
-Lo usan generacion/responder.py (para responder) y busqueda/reformular.py (para reescribir
-la pregunta antes de buscar). Un único punto de entrada, `generar()`. Solo usa la
-librería estándar (urllib)
+Lo usan la generación, la reformulación de la búsqueda y el juez, cada uno con su
+configuración: [ollama] (modelo, url) y [llm] (temperatura, max_tokens, num_ctx, timeout,
+cache, reintentos, espera_inicial).
 
-LO QUE HACE ADEMÁS DE LLAMAR AL MODELO
-    - Caché en disco: la misma petición (modelo, parámetros y prompt) no se vuelve a
-      calcular. Las respuestas vacías NO se cachean.
-    - Reintentos con espera creciente ante errores temporales (5xx, red, timeout).
-    - Fija el tamaño de contexto (num_ctx). Si no, Ollama usa el suyo por defecto
-      (4096 en esta máquina) y, cuando el prompt no cabe, lo recorta EN SILENCIO.
+    caché       la misma petición (modelo, parámetros y prompt) no se recalcula; se guarda
+                en [llm] cache, un JSON por petición. Las respuestas vacías no se guardan.
+    reintentos  ante errores temporales (5xx, red, timeout), con espera exponencial
+    num_ctx     se fija siempre: si el prompt no cabe en el contexto, Ollama lo recorta sin avisar
 
-CONFIGURACIÓN: cada módulo le pasa la suya, con dos secciones: [ollama] (modelo y url) y
-[llm] (temperatura, max_tokens, num_ctx...). La generación usa las de generacion.toml; la
-reformulación monta las suyas a partir de [reformulacion] de recuperacion.toml.
-
-REQUISITO: Ollama en marcha y el modelo descargado (`ollama list` debe mostrarlo con el
-mismo nombre que el modelo configurado).
+Necesita Ollama en marcha y el modelo descargado (`ollama list`).
 """
-
-from __future__ import annotations
 
 import hashlib
 import json
@@ -36,8 +27,8 @@ class ErrorLLM(Exception):
 
 
 class _ErrorHTTP(Exception):
-    """Error de red o HTTP de una petición. status: código HTTP, 0 = red/timeout (se
-    reintenta), -1 = conexión rechazada (no se reintenta)."""
+    """Error de una petición. status: código HTTP, 0 si es de red o timeout (se reintenta)
+    y -1 si la conexión se rechaza (Ollama apagado; no se reintenta)."""
 
     def __init__(self, status: int, cuerpo: str):
         super().__init__(f"{status}: {cuerpo}")
@@ -47,25 +38,24 @@ class _ErrorHTTP(Exception):
 
 @dataclass(frozen=True)
 class RespuestaLLM:
-    """Resultado de una generación."""
+    """Respuesta del LLM. Los campos se guardan tal cual en la caché."""
 
     texto: str
     modelo: str
-    motivo_fin: str | None  # done_reason de Ollama: "stop" (terminó) o "length" (se cortó)
-    vacia: bool  # True si el modelo no devolvió texto
+    motivo_fin: str | None  # "stop" o "length" (cortada por max_tokens)
+    vacia: bool
     desde_cache: bool = False
-    # Tokens REALES según Ollama (prompt_eval_count y eval_count). Sirven para comprobar
-    # que el prompt cabe en num_ctx. Ojo: si el servidor reutiliza el prompt de una
-    # petición anterior, prompt_eval_count puede contar solo la parte nueva y quedarse
-    # corto. None en respuestas guardadas antes de añadir estos campos.
+    # Tokens que cuenta Ollama, para ver si el prompt cabe en num_ctx. Si el servidor
+    # reutiliza el principio de un prompt anterior, tokens_prompt puede contar solo lo nuevo.
+    # None en las respuestas cacheadas antes de guardarlos.
     tokens_prompt: int | None = None
     tokens_respuesta: int | None = None
-    num_ctx: int | None = None  # el num_ctx con el que se hizo la llamada
+    num_ctx: int | None = None
 
 
 @dataclass(frozen=True)
 class ParametrosLLM:
-    """Configuración resuelta de las secciones [llm] y [ollama] que se le pasan."""
+    """[llm] y [ollama] con los valores por defecto."""
 
     modelo: str
     url: str
@@ -78,8 +68,8 @@ class ParametrosLLM:
     espera_inicial: float
 
     @classmethod
-    def desde_config(cls, config: dict) -> "ParametrosLLM":
-        """Lee [llm] y [ollama] y falla con un mensaje claro si falta el modelo."""
+    def desde_config(cls, config: dict):
+        """Para si falta el modelo."""
         seccion = config.get("llm", {})
         ollama = config.get("ollama", {})
 
@@ -100,12 +90,10 @@ class ParametrosLLM:
         )
 
 
-# =============================================================================
-# CACHÉ
-# =============================================================================
+# --- Caché ---------------------------------------------------------------------------------
 
-def _clave_cache(parametros: ParametrosLLM, sistema: str, usuario: str) -> str:
-    """Hash de todo lo que puede cambiar la respuesta."""
+def _clave_cache(parametros: ParametrosLLM, sistema: str, usuario: str):
+    """Hash de todo lo que puede cambiar la respuesta. Cambiarlo invalida toda la caché."""
     entrada = json.dumps(
         {
             "modelo": parametros.modelo,
@@ -121,20 +109,16 @@ def _clave_cache(parametros: ParametrosLLM, sistema: str, usuario: str) -> str:
     return hashlib.sha256(entrada.encode("utf-8")).hexdigest()
 
 
-def _leer_cache(archivo: Path) -> RespuestaLLM | None:
+def _leer_cache(archivo: Path):
+    """La respuesta guardada, o None si no hay."""
     if not archivo.exists():
         return None
     datos = json.loads(archivo.read_text(encoding="utf-8"))
     return RespuestaLLM(**{**datos["respuesta"], "desde_cache": True})
 
 
-def _guardar_cache(
-    archivo: Path,
-    respuesta: RespuestaLLM,
-    sistema: str,
-    usuario: str,
-) -> None:
-    """Guarda también el prompt, para poder revisar a mano qué se preguntó."""
+def _guardar_cache(archivo: Path, respuesta: RespuestaLLM, sistema: str, usuario: str):
+    """Guarda la respuesta junto con el prompt, para poder revisar qué se preguntó."""
     archivo.parent.mkdir(parents=True, exist_ok=True)
     respuesta_guardada = {
         campo: valor for campo, valor in asdict(respuesta).items() if campo != "desde_cache"
@@ -149,12 +133,10 @@ def _guardar_cache(
     )
 
 
-# =============================================================================
-# RED: PETICIÓN Y REINTENTOS
-# =============================================================================
+# --- Red -----------------------------------------------------------------------------------
 
-def _post_json(url: str, cuerpo: dict, timeout: int) -> dict:
-    """POST con JSON; devuelve la respuesta ya decodificada."""
+def _post_json(url: str, cuerpo: dict, timeout: int):
+    """POST con JSON; devuelve el JSON de la respuesta o lanza _ErrorHTTP."""
     peticion = urllib.request.Request(
         url,
         data=json.dumps(cuerpo).encode("utf-8"),
@@ -174,8 +156,8 @@ def _post_json(url: str, cuerpo: dict, timeout: int) -> dict:
         raise _ErrorHTTP(0, "timeout") from None
 
 
-def _con_reintentos(llamada, parametros: ParametrosLLM) -> dict:
-    """Ejecuta `llamada()` reintentando los errores temporales con espera exponencial."""
+def _con_reintentos(llamada, parametros: ParametrosLLM):
+    """`llamada()`, reintentando los errores temporales con espera exponencial."""
     for intento in range(parametros.reintentos + 1):
         try:
             return llamada()
@@ -196,11 +178,8 @@ def _con_reintentos(llamada, parametros: ParametrosLLM) -> dict:
     raise AssertionError("inalcanzable")  # el bucle siempre devuelve o lanza
 
 
-# =============================================================================
-# API PÚBLICA
-# =============================================================================
-
-def _llamar_ollama(parametros: ParametrosLLM, sistema: str, usuario: str) -> RespuestaLLM:
+def _llamar_ollama(parametros: ParametrosLLM, sistema: str, usuario: str):
+    """Una petición a /api/chat, sin caché."""
     cuerpo = {
         "model": parametros.modelo,
         "messages": [
@@ -231,12 +210,9 @@ def _llamar_ollama(parametros: ParametrosLLM, sistema: str, usuario: str) -> Res
     )
 
 
-def generar(sistema: str, usuario: str, config: dict) -> RespuestaLLM:
-    """Genera una respuesta con Ollama (o la devuelve de la caché).
-
-    `config` tiene las secciones [llm] y [ollama]. Una respuesta vacía se devuelve con
-    `vacia=True` y NO se guarda en la caché.
-    """
+def generar(sistema: str, usuario: str, config: dict):
+    """Respuesta del LLM a un prompt (sistema y usuario), de la caché si ya se pidió.
+    Lanza ErrorLLM si Ollama falla tras los reintentos."""
     parametros = ParametrosLLM.desde_config(config)
 
     archivo_cache = parametros.carpeta_cache / f"{_clave_cache(parametros, sistema, usuario)}.json"

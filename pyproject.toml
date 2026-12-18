@@ -23,7 +23,7 @@ build-backend = "uv_build"
 package = true
 
 [tool.uv.build-backend]
-module-name = ["comun", "ingesta", "chunking", "embeddings", "busqueda", "generacion"]
+module-name = ["comun", "ingesta", "chunking", "embeddings", "busqueda", "generacion", "evaluacion"]
 module-root = "src"
 
 [dependency-groups]

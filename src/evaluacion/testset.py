@@ -1,31 +1,19 @@
-"""Herramientas para construir y comprobar el test set (dev + test) a mano.
+"""Herramientas para construir y comprobar el test set a mano.
 
-DOS SUBCOMANDOS
-    buscar   Encuentra el id de unidad de un pasaje a partir de palabras clave. Es lo que
-             hay que copiar en `gold_evidence`. Lee datos/procesado/ (la ingesta).
-    validar  Comprueba que el test set está bien formado y que cada id de evidencia existe.
-             Solo necesita datos/chunks/, así que también vale en Colab.
+    uv run python src/evaluacion/testset.py buscar owl Hedwig
+    uv run python src/evaluacion/testset.py buscar "chocolate cake" --fuente book --contexto 120
+    uv run python src/evaluacion/testset.py validar
 
-USO (desde la raíz del proyecto)
-    python src/evaluacion/testset.py buscar owl Hedwig
-    python src/evaluacion/testset.py buscar "chocolate cake" --fuente book
-    python src/evaluacion/testset.py buscar HAGRID birthday --fuente script --contexto 120
-    python src/evaluacion/testset.py validar
-    python src/evaluacion/testset.py validar --testset src/evaluacion/testset.jsonl
+buscar   Ids de las unidades (datos/procesado/) que contienen TODAS las palabras, sin importar
+         orden ni mayúsculas; una frase entre comillas se busca tal cual. Es lo que se copia
+         en gold_evidence.
+validar  Comprueba el formato y que cada id de evidencia existe en datos/chunks/.
 
-`buscar` pide que TODAS las palabras salgan en la unidad (da igual el orden y las mayúsculas).
-Una frase entre comillas se busca tal cual. Cada resultado enseña un trozo de texto alrededor
-de la primera palabra: ábrelo entero en datos/procesado/hp1_book.txt o hp1_script.txt si dudas.
-
-FORMATO DEL TEST SET: un JSON por línea con
-    qid, question, type, split ("dev" o "test"), reference_answer, gold_evidence
-y, solo en las preguntas que tienen respuesta en el libro Y en el guion, también
-    reference_book, reference_script   (la respuesta según cada fuente)
-gold_evidence es la lista de unit_id (no chunk_id) que contienen la respuesta, y
-reference_answer se escribe solo con lo que dice esa evidencia.
+Formato: un JSON por línea con qid, question, type, split ("dev" o "test"),
+reference_answer y gold_evidence (lista de unit_id, no de chunk_id). Las preguntas con
+respuesta en el libro y en el guion llevan además reference_book y reference_script.
+reference_answer se escribe solo con lo que dice la evidencia.
 """
-
-from __future__ import annotations
 
 import argparse
 import hashlib
@@ -34,8 +22,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent
-sys.path.append(str(SRC))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from comun.archivos import leer_jsonl  # noqa: E402
 from evaluacion.metricas import TESTSET_POR_DEFECTO, fuente_de_unidad  # noqa: E402
@@ -46,14 +33,13 @@ CARPETA_CHUNKS = Path("datos/chunks")
 CAMPOS = ("qid", "question", "type", "split", "reference_answer", "gold_evidence")
 SPLITS = ("dev", "test")
 TIPO_SIN_RESPUESTA = "no-respondible"
-# "referencia": la pregunta nombra un capítulo o una escena ("In chapter 4, ...", "In the
-# opening scene, ..."). Sirve para medir los filtros de búsqueda.
+# "referencia": la pregunta nombra un capítulo o una escena (mide los filtros de búsqueda)
 TIPOS = (
     "factual-libro", "factual-guion", "comparativa", "parafrasis", "perturbada",
     "referencia", TIPO_SIN_RESPUESTA,
 )
-# Una pregunta cuyo vocabulario ya está casi todo en la evidencia es "casi copiada": BM25 la
-# acierta sin esfuerzo y no mide nada útil. Se avisa a partir de esta fracción.
+# Se avisa si esta fracción de las palabras de la pregunta está en la evidencia: BM25 la
+# acertaría sin esfuerzo y no mide nada útil.
 UMBRAL_COPIA = 0.8
 STOPWORDS = {
     "what", "which", "who", "whom", "whose", "does", "did", "that", "this", "with", "from",
@@ -62,37 +48,30 @@ STOPWORDS = {
 }
 
 
-# =============================================================================
-# CARGA
-# =============================================================================
-
-def cargar_unidades() -> dict[str, dict]:
+def cargar_unidades():
     """{unit_id: unidad} de todos los .jsonl de datos/procesado (libro y guion)."""
-    unidades: dict[str, dict] = {}
+    unidades = {}
     for ruta in sorted(CARPETA_PROCESADO.glob("*_book.jsonl")) + sorted(CARPETA_PROCESADO.glob("*_script.jsonl")):
         for unidad in leer_jsonl(ruta):
             unidades[unidad["unit_id"]] = unidad
     return unidades
 
 
-def ids_de_unidad_en_chunks() -> set[str]:
-    """Todos los ids de unidad que cubre algún chunk (los que de verdad se pueden recuperar)."""
-    ids: set[str] = set()
+def ids_de_unidad_en_chunks():
+    """Ids de unidad que cubre algún chunk (los que se pueden recuperar)."""
+    ids = set()
     for ruta in sorted(CARPETA_CHUNKS.glob("*_chunks.jsonl")):
         for chunk in leer_jsonl(ruta):
             ids.update(chunk["unit_ids"])
     return ids
 
 
-def tokens_contenido(texto: str) -> set[str]:
+def tokens_contenido(texto: str):
+    """Palabras de más de 3 letras que no son stopwords."""
     return {t for t in re.findall(r"[a-z0-9]+", texto.lower()) if len(t) > 3 and t not in STOPWORDS}
 
 
-# =============================================================================
-# BUSCAR
-# =============================================================================
-
-def comando_buscar(args: argparse.Namespace) -> None:
+def comando_buscar(args: argparse.Namespace):
     unidades = cargar_unidades()
     if not unidades:
         sys.exit(f"No hay unidades en {CARPETA_PROCESADO}/. Ejecuta antes la ingesta (preprocesado.py).")
@@ -119,17 +98,11 @@ def comando_buscar(args: argparse.Namespace) -> None:
         print(f"({len(encontradas)} unidades en total; se enseñan {args.max}. Añade palabras para afinar o sube --max)")
 
 
-# =============================================================================
-# VALIDAR
-# =============================================================================
-
-def validar_registros(registros: list[dict], ids_validos: set[str], unidades: dict[str, dict]) -> tuple[list[str], list[str]]:
-    """Devuelve (errores, avisos). Un error impide usar el test set; un aviso es para revisar."""
-    errores: list[str] = []
-    avisos: list[str] = []
-    qids: Counter = Counter()
-    preguntas: Counter = Counter()
-    splits_por_unidad: defaultdict = defaultdict(set)  # unidad -> splits donde es evidencia
+def validar_registros(registros: list[dict], ids_validos: set[str], unidades: dict[str, dict]):
+    """(errores, avisos). Un error impide usar el test set; un aviso es para revisar."""
+    errores, avisos = [], []
+    qids, preguntas = Counter(), Counter()
+    splits_por_unidad = defaultdict(set)  # unidad -> splits donde es evidencia
 
     for i, r in enumerate(registros, start=1):
         etiqueta = f"línea {i} ({r.get('qid', '?')})"
@@ -166,7 +139,7 @@ def validar_registros(registros: list[dict], ids_validos: set[str], unidades: di
         if not sin_respuesta and not str(r["reference_answer"]).strip():
             errores.append(f"{etiqueta}: falta reference_answer")
 
-        # Referencias por fuente: van las dos o ninguna, y cada una necesita evidencia de su fuente.
+        # reference_book y reference_script: las dos o ninguna, cada una con evidencia de su fuente
         por_fuente = {fuente: r.get(f"reference_{fuente}") for fuente in ("book", "script")}
         if any(por_fuente.values()):
             fuentes_gold = {fuente_de_unidad(u) for u in gold}
@@ -184,7 +157,7 @@ def validar_registros(registros: list[dict], ids_validos: set[str], unidades: di
 
     errores += [f"qid repetido: {q}" for q, n in qids.items() if n > 1]
     errores += [f"pregunta repetida: {q!r}" for q, n in preguntas.items() if n > 1]
-    # Si una misma evidencia está en dev y en test, ajustar con el dev "enseña" parte del test.
+    # Una evidencia en dev y en test haría que ajustar con dev "enseñe" parte del test
     errores += [
         f"la unidad {u} es evidencia en dev y en test: pasa esas preguntas al mismo split"
         for u, splits in splits_por_unidad.items() if len(splits) > 1
@@ -192,7 +165,7 @@ def validar_registros(registros: list[dict], ids_validos: set[str], unidades: di
     return errores, avisos
 
 
-def comando_validar(args: argparse.Namespace) -> None:
+def comando_validar(args: argparse.Namespace):
     ruta = Path(args.testset)
     if not ruta.exists():
         sys.exit(f"No existe {ruta}")
@@ -230,7 +203,7 @@ def comando_validar(args: argparse.Namespace) -> None:
     print("\nOK: el formato y las evidencias son correctos.")
 
 
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser(description="Construir y validar el test set.")
     sub = parser.add_subparsers(dest="comando", required=True)
 

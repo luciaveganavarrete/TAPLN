@@ -1,8 +1,9 @@
-"""Funciones compartidas por los scripts de evaluación: leer el test set y calcular métricas.
+"""Lectura del test set y métricas comunes a los scripts de evaluación.
 
-Las usan evaluar_recuperacion.py, comparar.py y juez.py. Están aquí, y no en uno de esos
-scripts, para que ningún script tenga que importar de otro. Todo es lógica pura salvo leer
-el test set y los chunks.
+    test set        leer_testset, unidades_gold, unidades_de_chunks...
+    recuperación    evaluar_ranking (Hit@k, Recall@k, MRR, nDCG@k), agregar, posible_fuga
+    estadística     prueba_aleatorizacion, bootstrap_ic, comparar_pareado (solo en test)
+    respuesta       f1_y_recall_tokens, metricas_generacion (indicadores sin juez)
 """
 
 import math
@@ -16,15 +17,12 @@ import numpy as np
 from comun.archivos import leer_jsonl
 from comun.chunks import PATRON_CHUNK_ID, chunks_por_source
 
-# Ruta del test set (desde la raíz del proyecto) que usan por defecto los scripts de evaluación.
 TESTSET_POR_DEFECTO = "src/evaluacion/testset.jsonl"
 
 
-# =============================================================================
-# TEST SET
-# =============================================================================
+# --- Test set -----------------------------------------------------------------------------
 
-def unidades_gold(registro: dict) -> list[str]:
+def unidades_gold(registro: dict):
     """Ids de unidad de la evidencia de una pregunta, sin repetir y en orden."""
     unidades = []
     for elemento in registro.get("gold_evidence") or []:
@@ -34,24 +32,21 @@ def unidades_gold(registro: dict) -> list[str]:
     return unidades
 
 
-def variante_de(registro: dict) -> str | None:
-    """Cómo nombra la obra una pregunta factual, según su campo q_variant del test set:
-    "title" (el título completo), "ordinal" ("the first book") o "none" (no la nombra).
-
-    Solo en las factuales, que es donde el test set reparte a propósito las tres formas
-    (las de capítulo o escena siempre nombran la obra). En el resto, None."""
+def variante_de(registro: dict):
+    """Cómo nombra la obra una pregunta factual (q_variant): "title", "ordinal" ("the first
+    book") o "none". None en los demás tipos, que no reparten las tres formas."""
     if str(registro.get("type", "")).startswith("factual"):
         return registro.get("q_variant") or None
     return None
 
 
-def fuente_de_unidad(unit_id: str) -> str:
+def fuente_de_unidad(unit_id: str):
     """'hp1:book:ch06:p002' -> 'book'; 'hp1:script:sc057' -> 'script'."""
     partes = unit_id.split(":")
     return partes[1] if len(partes) > 1 else ""
 
 
-def leer_testset(ruta: Path, split: str) -> list[dict]:
+def leer_testset(ruta: Path, split: str):
     """Preguntas del split pedido ('all' = todas). Las que no traen split cuentan como dev."""
     registros = leer_jsonl(ruta)
     for i, registro in enumerate(registros):
@@ -66,7 +61,7 @@ def leer_testset(ruta: Path, split: str) -> list[dict]:
     return [r for r in registros if r.get("split", "dev") == split]
 
 
-def unidades_de_chunks(config_recuperacion: dict) -> dict[str, set[str]]:
+def unidades_de_chunks(config_recuperacion: dict):
     """{chunk_id: {unit_id, ...}} de todos los chunks (libro y guion)."""
     mapa = {}
     for fuente in config_recuperacion.get("sources", ["book", "script"]):
@@ -75,21 +70,13 @@ def unidades_de_chunks(config_recuperacion: dict) -> dict[str, set[str]]:
     return mapa
 
 
-# =============================================================================
-# MÉTRICAS DE RECUPERACIÓN (lógica pura)
-# =============================================================================
+# --- Métricas de recuperación -------------------------------------------------------------
 
-def evaluar_ranking(
-    bloques: dict[str, list[str]],
-    gold: list[str],
-    unidades_por_chunk: dict[str, set[str]],
-    ks: tuple[int, ...],
-) -> dict:
-    """Mide un ranking contra la evidencia de una pregunta.
+def evaluar_ranking(bloques: dict[str, list[str]], gold: list[str], unidades_por_chunk: dict[str, set[str]], ks: tuple[int, ...]):
+    """Mide los rankings de una pregunta contra su evidencia.
 
-    `bloques` = {"book": [chunk_id, ...], "script": [...]} (los rankings que ve el
-    generador). Una unidad de evidencia se "encuentra" en el puesto r de SU fuente si el
-    chunk de ese puesto la contiene (chunk.unit_ids). Devuelve:
+    `bloques` = {"book": [chunk_id, ...], "script": [...]}. Una unidad de evidencia está en
+    el puesto r si el chunk r del ranking de SU fuente la contiene. Devuelve:
         rango_unidad  {unidad: puesto o None}
         primer_rango  el mejor puesto entre todas las unidades (None si ninguna)
         rr            1 / primer_rango (0 si ninguna)
@@ -97,7 +84,7 @@ def evaluar_ranking(
         recall[k]     fracción de unidades de evidencia que aparecen en los k primeros
         ndcg[k]       nDCG@k (ver ndcg), en cada fuente con evidencia y luego la media
     """
-    rangos: dict[str, int | None] = {}
+    rangos = {}
     for unidad in gold:
         ranking = bloques.get(fuente_de_unidad(unidad), [])
         rangos[unidad] = next(
@@ -108,8 +95,8 @@ def evaluar_ranking(
 
     encontrados = [r for r in rangos.values() if r is not None]
     primer = min(encontrados) if encontrados else None
-    # nDCG: un ranking por fuente, así que se calcula en cada una y se hace la media.
-    por_fuente: dict[str, list[int | None]] = {}
+    # nDCG: hay un ranking por fuente, así que se calcula en cada una y se hace la media
+    por_fuente = {}
     for unidad, puesto in rangos.items():
         por_fuente.setdefault(fuente_de_unidad(unidad), []).append(puesto)
     return {
@@ -122,11 +109,11 @@ def evaluar_ranking(
     }
 
 
-def ndcg(puestos: list[int | None], k: int) -> float:
+def ndcg(puestos: list[int | None], k: int):
     """nDCG@k (relevancia binaria) de las unidades de evidencia de UNA fuente. Si varias
     están en el mismo chunk, ocupan posiciones seguidas (dos en el chunk 2: posiciones 2 y 3),
     como en el ideal, así que nunca pasa de 1."""
-    posiciones: list[int] = []
+    posiciones = []
     for puesto in sorted(p for p in puestos if p is not None):
         posiciones.append(max(puesto, posiciones[-1] + 1) if posiciones else puesto)
     dcg = sum(1 / math.log2(pos + 1) for pos in posiciones if pos <= k)
@@ -134,11 +121,9 @@ def ndcg(puestos: list[int | None], k: int) -> float:
     return dcg / ideal if ideal else 0.0
 
 
-def agregar(filas: list[dict], ks: tuple[int, ...]) -> dict:
-    """Medias de MRR, Hit@k, Recall@k y nDCG@k de un grupo de preguntas.
-
-    Cada fila tiene "rr", "hit", "recall" y "ndcg" (con las claves de k en texto: "1",
-    "8"...), como las que devuelve evaluar_ranking() una vez guardadas."""
+def agregar(filas: list[dict], ks: tuple[int, ...]):
+    """Medias de MRR, Hit@k, Recall@k y nDCG@k de un grupo de preguntas. Cada fila tiene
+    "rr", "hit", "recall" y "ndcg", con las claves de k en texto ("1", "8"...)."""
     return {
         "n": len(filas),
         "MRR": media([f["rr"] for f in filas]),
@@ -155,11 +140,10 @@ STOPWORDS_FUGA = {
 }
 
 
-def posible_fuga(pregunta: str, reformulada: str, referencia: str | None) -> bool:
-    """Heurística: ¿la reformulación tiene palabras de la respuesta de referencia que la
-    pregunta original no tenía? Indica que el LLM pudo "contestar" dentro de la consulta con
-    lo que sabe de la saga: entonces la mejora de la búsqueda no viene solo de reescribir.
-    Solo mira palabras de 4+ letras. Es una pista, no una prueba."""
+def posible_fuga(pregunta: str, reformulada: str, referencia: str | None):
+    """¿La reformulación trae palabras (4+ letras) de la respuesta de referencia que la
+    pregunta no tenía? Pista de que el LLM "contestó" en la consulta con lo que sabe de la
+    saga, y la mejora no viene solo de reescribir. Es una pista, no una prueba."""
     if not referencia or not reformulada:
         return False
     en_pregunta = set(normalizar_tokens(pregunta))
@@ -170,14 +154,12 @@ def posible_fuga(pregunta: str, reformulada: str, referencia: str | None) -> boo
     return bool(palabras_respuesta & set(normalizar_tokens(reformulada)))
 
 
-# =============================================================================
-# ESTADÍSTICA PAREADA (lógica pura)
-# =============================================================================
+# --- Estadística pareada (solo en test) ------------------------------------------------------
 
-def prueba_aleatorizacion(diferencias: list[float], repeticiones: int, semilla: int) -> float:
+def prueba_aleatorizacion(diferencias: list[float], repeticiones: int, semilla: int):
     """p bilateral de la prueba de aleatorización pareada: si las dos ejecuciones fueran
-    iguales, el signo de cada diferencia sería suerte; se cambian al azar y se cuenta en
-    cuántas repeticiones la media queda tan lejos del 0 como la de verdad."""
+    iguales, el signo de cada diferencia sería azar. Se cambian los signos al azar y se cuenta
+    en cuántas repeticiones la media queda tan lejos del 0 como la observada."""
     rng = np.random.default_rng(semilla)
     datos = np.asarray(diferencias, dtype=float)
     signos = rng.choice((-1.0, 1.0), size=(repeticiones, len(datos)))
@@ -185,7 +167,7 @@ def prueba_aleatorizacion(diferencias: list[float], repeticiones: int, semilla: 
     return (extremas + 1) / (repeticiones + 1)
 
 
-def bootstrap_ic(diferencias: list[float], repeticiones: int, semilla: int) -> tuple[float, float]:
+def bootstrap_ic(diferencias: list[float], repeticiones: int, semilla: int):
     """IC 95 % de la media de las diferencias (bootstrap pareado, percentiles)."""
     rng = np.random.default_rng(semilla)
     datos = np.asarray(diferencias, dtype=float)
@@ -193,16 +175,10 @@ def bootstrap_ic(diferencias: list[float], repeticiones: int, semilla: int) -> t
     return float(np.percentile(medias, 2.5)), float(np.percentile(medias, 97.5))
 
 
-def comparar_pareado(
-    base: list[float], brazo: list[float], remuestreos: int, semilla: int, en_test: bool = False
-) -> dict:
-    """Compara dos listas de valores de las MISMAS preguntas, en el mismo orden (lo usa juez.py comparar).
-
-    Siempre da la diferencia y cuántas preguntas mejoran, empeoran y empatan. El IC 95 % (bootstrap
-    pareado) y la p (prueba de aleatorización pareada, la misma que usa comparar.py) solo se calculan
-    con `en_test=True`: en dev se prueban muchas configuraciones con las mismas preguntas y se elige
-    la mejor, así que un intervalo o una p calculados después exageran la mejora (ver
-    src/evaluacion/experimentos.md, sección 2)."""
+def comparar_pareado(base: list[float], brazo: list[float], remuestreos: int, semilla: int, en_test: bool = False):
+    """Compara los valores de las mismas preguntas, en el mismo orden: diferencia media y
+    cuántas mejoran, empeoran y empatan. El IC 95 % y la p solo con `en_test`: en dev se
+    elige la mejor de muchas configuraciones y una p calculada después exagera la mejora."""
     diferencias = [b - a for a, b in zip(base, brazo)]
     mejoran = sum(d > 1e-12 for d in diferencias)
     empeoran = sum(d < -1e-12 for d in diferencias)
@@ -222,23 +198,21 @@ def comparar_pareado(
     }
 
 
-# =============================================================================
-# MÉTRICAS DE RESPUESTA (lógica pura)
-# =============================================================================
+# --- Métricas de respuesta ----------------------------------------------------------------
 
 _ARTICULOS = {"a", "an", "the"}
 
 
-def normalizar_tokens(texto: str) -> list[str]:
+def normalizar_tokens(texto: str):
     """Minúsculas, sin ids de chunk, sin puntuación ni artículos (como SQuAD)."""
     texto = PATRON_CHUNK_ID.sub(" ", texto.lower())
     texto = texto.translate(str.maketrans({c: " " for c in string.punctuation + "“”‘’—"}))
     return [t for t in texto.split() if t not in _ARTICULOS]
 
 
-def f1_y_recall_tokens(respuesta: str, referencia: str) -> tuple[float, float]:
-    """F1 y recall de tokens de `respuesta` contra `referencia` (multiconjunto, como SQuAD).
-    El F1 castiga las respuestas largas; el recall mide si dice lo que debe aunque se alargue."""
+def f1_y_recall_tokens(respuesta: str, referencia: str):
+    """F1 y recall de tokens contra la referencia (multiconjunto, como SQuAD). El F1 castiga
+    las respuestas largas; el recall mide si dice lo que debe aunque se alargue."""
     resp, ref = normalizar_tokens(respuesta), normalizar_tokens(referencia)
     comunes = sum((Counter(resp) & Counter(ref)).values())
     if not resp or not ref or comunes == 0:
@@ -247,15 +221,15 @@ def f1_y_recall_tokens(respuesta: str, referencia: str) -> tuple[float, float]:
     return 2 * precision * recall / (precision + recall), recall
 
 
-def metricas_generacion(resultado: dict, registro: dict, unidades_por_chunk: dict[str, set[str]]) -> dict:
-    """Indicadores gruesos de una respuesta: F1 y recall de tokens contra la referencia, si
-    cita algún chunk que contiene la evidencia y si se abstiene."""
+def metricas_generacion(resultado: dict, registro: dict, unidades_por_chunk: dict[str, set[str]]):
+    """Indicadores sin juez de una respuesta: F1 y recall de tokens, si cita algún chunk con
+    la evidencia y si se abstiene. Abstenerse ante una pregunta con respuesta cuenta como 0."""
     gold = set(unidades_gold(registro))
     referencia = registro.get("reference_answer")
     f1 = recall = None
     if referencia and gold and not resultado["abstained"]:
         f1, recall = f1_y_recall_tokens(resultado["answer"], referencia)
-    elif referencia and gold:  # se abstuvo ante una pregunta con respuesta: cuenta como 0
+    elif referencia and gold:
         f1 = recall = 0.0
     cita_evidencia = None
     if gold:
@@ -271,14 +245,14 @@ def metricas_generacion(resultado: dict, registro: dict, unidades_por_chunk: dic
     }
 
 
-# =============================================================================
-# UTILIDADES PARA RESUMIR
-# =============================================================================
+# --- Utilidades ---------------------------------------------------------------------------
 
-def media(valores: list[float | int | None]) -> float | None:
+def media(valores: list):
+    """Media sin contar los None; None si no queda ninguno."""
     limpios = [v for v in valores if v is not None]
     return float(np.mean(limpios)) if limpios else None
 
 
-def formatear(valor: float | None, decimales: int = 3) -> str:
+def formatear(valor, decimales: int = 3):
+    """Número con `decimales` decimales, o "-" si es None."""
     return "-" if valor is None else f"{valor:.{decimales}f}"
