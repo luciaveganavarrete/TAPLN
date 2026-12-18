@@ -13,7 +13,7 @@ El cómo funciona cada pieza ya está en el código y en el README. Aquí solo q
 
 ## 1.1 Experimentos
 
-- [ ] **B0**: elegir `por_source` (8 o 10) con el juez y escribirlo en `[contexto] por_source` de `generacion.toml`. Con k = 10 hay que subir `num_ctx` (`generacion_k10.toml`, pendiente de ejecutar).
+- [x] **B0**: `por_source` elegido con el juez: se queda en 8 (k = 10 empata en correctitud), escrito en `[contexto] por_source` de `generacion.toml`.
 - [ ] **B1**: `una_llamada` frente a `por_fuente`. Mirar sobre todo las comparativas, y que `por_fuente` no empeore las preguntas de una sola fuente.
 - [ ] **B2**: tamaño del modelo. La opción preferida es 14b frente a 32b, que necesita una GPU de 24 GB o más. La alternativa es 7b frente a 14b, que cabe en una T4. Se decide según la GPU disponible.
 - [ ] **Fase C**: una sola pasada sobre `test` con la configuración final (`--split test --confirmo-test`), con IC 95 % y p.
@@ -42,7 +42,7 @@ El cómo funciona cada pieza ya está en el código y en el README. Aquí solo q
 ## 1.4 Código
 
 - [ ] Revisar las citas si la fidelidad del juez sale baja.
-- [ ] Notebooks: `colab_juez*` copian el test set a `evaluacion/testset/testset.jsonl` en vez de `src/evaluacion/testset.jsonl`.
+- [x] Notebooks: `llm_juez` ya no copia el test set a `evaluacion/testset/`; todos usan `src/evaluacion/testset.jsonl`.
 
 ## 1.5 Entrega (checklist del enunciado)
 
@@ -303,7 +303,7 @@ EVALUACIÓN
 
 - El guion se recupera mejor que el libro (Recall@8 de 0,908 frente a 0,731).
 - Las comparativas no recuperan peor que el resto (0,785 frente a 0,769), así que «in the book / in the film» se deja en la consulta.
-- El codo de la curva Recall@k está en k = 8. Toda la fase A se repitió con k = 10 y las decisiones salieron iguales (`alternativas/k10/`).
+- El codo de la curva Recall@k está en k = 8. Toda la fase A se repitió con k = 10 y las decisiones salieron iguales (esa ejecución no se incluye en la entrega).
 
 **Decisiones tomadas sin experimento**: no experimentar con la `k` del RRF, `k1`/`b`, el solape, el formato de la cabecera ni el modelo denso, porque se espera poco efecto y no hay tiempo.
 

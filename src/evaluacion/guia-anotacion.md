@@ -1,6 +1,6 @@
 # Guía de anotación para validar el juez
 
-Esta guía sirve para anotar a mano la muestra de respuestas de `colab_juez.ipynb`. Las reglas son las mismas que siguen los prompts del juez (`PROMPT_CORRECTITUD` y `PROMPT_FIDELIDAD` en `src/evaluacion/juez.py`). Si se cambia una, hay que cambiar también la otra.
+Esta guía sirve para anotar a mano la muestra de respuestas de `llm_juez.ipynb`. Las reglas son las mismas que siguen los prompts del juez (`PROMPT_CORRECTITUD` y `PROMPT_FIDELIDAD` en `src/evaluacion/juez.py`). Si se cambia una, hay que cambiar también la otra.
 
 ## Cómo se anota
 

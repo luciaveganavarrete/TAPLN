@@ -17,7 +17,6 @@ src/
     chunking.toml           # tamaños de chunk y solape
     recuperacion.toml       # indexado y búsqueda (BM25, denso, RRF, rerank, reformulación, filtros)
     generacion.toml         # LLM que responde, estrategia y chunks por fuente
-    generacion_k10.toml     # la misma con 10 chunks por fuente (experimento B0)
     juez.toml               # LLM que juzga las respuestas
     experimentos/           # variantes de los toml que crean los notebooks
   comun/
@@ -55,14 +54,18 @@ src/
     metricas.py, informes.py  # métricas, estadística y tablas compartidas
     experimentos.md         # diseño de los experimentos y regla de decisión
     guia-anotacion.md       # criterios para anotar las respuestas a mano
-  notebooks/                # ejecución en Colab (GPU) de los experimentos y del juez
+  notebooks/                # ejecución en Colab (GPU), con sus resultados
+    experimentos_busqueda.ipynb    # fase A: modo, tamaño de chunk, filtros, rerank y reformulación
+    llm_juez.ipynb                 # validación del juez LLM con anotación manual
+    experimentos_generacion.ipynb  # fase B: por_source, estrategia y tamaño del modelo
+    fase_c_test.ipynb              # fase C: medida única del sistema final sobre test
+    colab_evaluacion.ipynb         # caso de uso: preguntas al sistema final
 tests/                      # tests unitarios de cada fase
 doc/
   memoria-y-pendientes.md   # lo pendiente y la memoria por partes
   diario-de-trabajo.md      # decisiones y pruebas, por semanas
 datos/                      # entradas y salidas de cada paso (no se sube a git: texto con copyright)
 resultados/, figuras/       # salidas de la evaluación
-alternativas/k10/           # la fase A repetida con k = 10
 ```
 
 ## Requisitos

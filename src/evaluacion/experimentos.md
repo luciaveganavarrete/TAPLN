@@ -3,7 +3,7 @@
 Resumen de lo decidido sobre la evaluación del sistema, para que cualquiera del grupo se ponga al día.
 
 **Estado**
-- Fase A (búsqueda) terminada con `src/notebooks/experimentos_busqueda_colab.ipynb`: gana el híbrido con chunks de 300 y filtros, sin rerank ni reformulación (`resultados/busqueda/a3_filtros`). Está escrito en `recuperacion.toml`.
+- Fase A (búsqueda) terminada con `src/notebooks/experimentos_busqueda.ipynb`: gana el híbrido con chunks de 300 y filtros, sin rerank ni reformulación (`resultados/busqueda/a3_filtros`). Está escrito en `recuperacion.toml`.
 - Fase B (generación) pendiente, con `src/evaluacion/juez.py` y `src/notebooks/experimentos_generacion.ipynb`.
 - Test set: 200 preguntas (150 dev, 50 test), 132 de dev con evidencia. Ver [sección 5](#5-test-set).
 
@@ -47,7 +47,7 @@ k = 8 es el número de chunks de cada fuente que recibe el LLM; también se mide
 
 **De dónde sale el umbral.** Si dos brazos fueran iguales, cada pregunta que cambia de veredicto tendría la misma probabilidad de mejorar que de empeorar, y el balance neto variaría solo por azar con una desviación típica igual a la raíz de las preguntas que cambian (con 25 que cambian, ±5). El umbral pide 1,5 veces esa desviación, y nunca menos de 5 preguntas. Entre dos brazos iguales, uno lo pasa por azar más o menos 1 de cada 15 veces en cada sentido; por eso, si el que mejora es más caro, además tiene que compensar su coste. Es un criterio para elegir, no una prueba (la prueba de los signos al 5 % pediría unas 2 veces la raíz), y sirve igual con menos preguntas (por ejemplo, B0 con 40-50), porque lo que cuenta es cuántas cambian, no el total.
 
-**Cómo se calibró.** Con las 14 comparaciones de la fase A, ejecutadas con k = 8 y con k = 10 (`alternativas/k10/`). Entre las dos el ranking es idéntico y solo cambia dónde se corta, así que una regla razonable debería dar el mismo veredicto (mejora, empate o empeora) con las dos. En Recall@k:
+**Cómo se calibró.** Con las 14 comparaciones de la fase A, ejecutadas con k = 8 y con k = 10 (la ejecución con k = 10 no se incluye en la entrega). Entre las dos el ranking es idéntico y solo cambia dónde se corta, así que una regla razonable debería dar el mismo veredicto (mejora, empate o empeora) con las dos. En Recall@k:
 
 | Regla | Comparaciones cuyo veredicto cambia con k | Veredictos que no son empate |
 |---|---|---|
@@ -67,7 +67,7 @@ k = 8 es el número de chunks de cada fuente que recibe el LLM; también se mide
 | `src/evaluacion/comparar.py` | Compara dos ejecuciones guardadas pregunta a pregunta. |
 | `src/evaluacion/figuras.py` | Tablas y figuras para la memoria (`figuras/busqueda/`). |
 | `src/evaluacion/juez.py` | Fase B: responde el test set, lo juzga (correctitud y fidelidad) y compara configuraciones. |
-| `src/notebooks/experimentos_busqueda_colab.ipynb` | Fase A completa, con una celda de decisión tras cada experimento. |
+| `src/notebooks/experimentos_busqueda.ipynb` | Fase A completa, con una celda de decisión tras cada experimento. |
 
 ---
 
@@ -130,7 +130,7 @@ Sigue la misma regla: se cambia una cosa cada vez, sobre lo mejor del paso anter
 | **B1** | `una_llamada` frente a `por_fuente` (modelo actual) | la estrategia; se miran sobre todo las comparativas y que `por_fuente` no empeore las de una sola fuente |
 | **B2** | el modelo actual frente a otro de distinto tamaño de la misma familia (Qwen2.5), con la estrategia ganadora | si el tamaño del modelo cambia la calidad |
 
-En la fase A, el codo de la curva con la configuración final cae en 8 (a partir de ahí cada paso sube el Recall menos de 2 puntos). Los experimentos de A1 a A5 también se ejecutaron con k = 10 como k principal (A2 con 15, 10 y 8) y las decisiones salieron iguales; esa rama está en `alternativas/k10/`. En las pruebas sueltas de generación k = 10 respondió mejor que k = 8, así que lo comprobamos en B0.
+En la fase A, el codo de la curva con la configuración final cae en 8 (a partir de ahí cada paso sube el Recall menos de 2 puntos). Los experimentos de A1 a A5 también se ejecutaron con k = 10 como k principal (A2 con 15, 10 y 8) y las decisiones salieron iguales (esa ejecución no se incluye en la entrega). En las pruebas sueltas de generación k = 10 respondió mejor que k = 8, así que se comprobó en B0.
 
 **B0: `por_source` (cuántos chunks recibe el LLM de cada fuente).** Aquí la curva se queda corta: el Recall solo puede subir al pasar más chunks, así que no mide el motivo para no subir k, que es que cada chunk de más alarga el prompt y mete ruido al LLM. Por eso son dos pasos:
 1. **Candidatos con la curva (fase A):** se prefiere el k más pequeño a partir del cual pasar más chunks sube el Recall menos de unos 2 puntos, y se toma ese k y sus vecinos.
