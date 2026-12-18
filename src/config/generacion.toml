@@ -36,8 +36,8 @@ url = "http://localhost:11434"
 modo = "una_llamada"
 
 [contexto]
-# Chunks de cada fuente que recibe el LLM, de su propio ranking. Se eligió con la curva de
-# Recall@k de la fase A (src/evaluacion/experimentos.md).
+# Chunks de cada fuente que recibe el LLM, de su propio ranking. Se eligió con el juez en la
+# fase B (B0): con 10 la correctitud empata, y se queda 8 por ser lo más simple.
 por_source = 8
 
 config_recuperacion = "src/config/recuperacion.toml"
