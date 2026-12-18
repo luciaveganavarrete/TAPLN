@@ -4,9 +4,9 @@ Esta guía sirve para anotar a mano la muestra de respuestas de `colab_juez.ipyn
 
 ## Cómo se anota
 
-- Se anota **antes** de ejecutar el juez y sin mirar lo que han puesto los demás anotadores.
+- Se anota **antes** de ejecutar el juez, para que lo que diga no influya.
 - Cada respuesta lleva dos etiquetas, las dos binarias: no hay término medio.
-- Los datos de cada respuesta (pregunta, referencia, respuesta y pasajes citados) están en `leer_para_anotar.md`. Las etiquetas van en `anotar_<nombre>.csv`.
+- Los datos de cada respuesta (pregunta, referencia, respuesta y pasajes citados) están en `leer_para_anotar.md`. Las etiquetas van en una copia de `anotar_PLANTILLA.csv` llamada `anotar.csv`.
 - En caso de duda, se elige la etiqueta que dicen estas reglas y se explica la duda en la columna `comentario`.
 
 | Criterio | Etiquetas | Se compara con |
@@ -55,4 +55,4 @@ Casos límite:
 
 ## Después de anotar
 
-Si hay varios anotadores, `colab_juez.ipynb` crea `anotar_consenso.csv` con los desacuerdos en blanco. Se resuelven juntos aplicando esta guía y se apunta el motivo en `comentario`. Si un desacuerdo se debe a que la guía no cubre el caso, se añade aquí como caso límite **antes** de ejecutar el juez.
+Si al anotar aparece un caso que esta guía no cubre, se añade aquí como caso límite **antes** de ejecutar el juez, y se revisan las anotaciones afectadas.

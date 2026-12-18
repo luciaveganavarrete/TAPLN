@@ -1,7 +1,7 @@
 # Anotación a ciegas para validar el juez
 
-Rellena `anotar_<tu nombre>.csv` (columnas `correctitud` y `fidelidad`). NO mires lo que dice el juez.
-Etiquetas: correctitud `c`/`i` (correcta / incorrecta) y fidelidad `f`/`n` (fiel / no_fiel). Criterios completos: `doc/guia-anotacion.md`.
+Rellena `anotar.csv`, la copia de `anotar_PLANTILLA.csv` (columnas `correctitud` y `fidelidad`). NO mires lo que dice el juez.
+Etiquetas: correctitud `c`/`i` (correcta / incorrecta) y fidelidad `f`/`n` (fiel / no_fiel). Criterios completos: `src/evaluacion/guia-anotacion.md`.
 
 ---
 

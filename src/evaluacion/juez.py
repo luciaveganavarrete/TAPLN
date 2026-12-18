@@ -1,4 +1,4 @@
-"""Juez LLM: puntúa las respuestas y se valida contra anotaciones humanas.
+"""Juez LLM: puntúa las respuestas y se valida contra una anotación a mano.
 
     correctitud  ¿dice lo mismo que la respuesta de referencia?   correcta / incorrecta
     fidelidad    ¿lo que afirma lo dicen los pasajes que cita?    fiel / no_fiel
@@ -11,13 +11,13 @@ Subcomandos (los JSONL de salida se reanudan si se cortan):
     responder  responde el test set con el sistema
     muestrear  elige N respuestas por tipo y prepara los archivos para anotarlas a ciegas
     juzgar     pasa el juez a las respuestas (todas o las de --qids-de)
-    acuerdo    acuerdo y kappa del juez con cada anotador, y lista de desacuerdos
+    acuerdo    acuerdo y kappa del juez con la anotación, y lista de desacuerdos
     comparar   compara brazos pregunta a pregunta (en dev con un umbral; en test con IC y p)
 
     uv run python src/evaluacion/juez.py responder --salida resultados/juez/respuestas_baseline.jsonl
     uv run python src/evaluacion/juez.py muestrear --respuestas resultados/juez/respuestas_baseline.jsonl --salida resultados/juez/validacion
     uv run python src/evaluacion/juez.py juzgar --respuestas resultados/juez/respuestas_baseline.jsonl --salida resultados/juez/juicios.jsonl
-    uv run python src/evaluacion/juez.py acuerdo --juez resultados/juez/juicios.jsonl --anotaciones resultados/juez/validacion/anotar_ana.csv
+    uv run python src/evaluacion/juez.py acuerdo --juez resultados/juez/juicios.jsonl --anotaciones resultados/juez/validacion/anotar.csv
     uv run python src/evaluacion/juez.py comparar --base resultados/generacion/juicios_k8_una.jsonl --brazos resultados/generacion/juicios_k10_una.jsonl
 
 Configuración: src/config/juez.toml (modelo, num_ctx, reintentos), por encima de [llm] y
@@ -273,7 +273,7 @@ def texto_para_anotar(qids: list[str], respuestas: dict[str, dict], test: dict[s
     """Markdown para quien anota: pregunta, referencia, respuesta y pasajes citados."""
     lineas = [
         "# Anotación a ciegas para validar el juez", "",
-        "Rellena `anotar_<tu nombre>.csv` (columnas `correctitud` y `fidelidad`). NO mires lo que dice el juez.",
+        "Rellena `anotar.csv`, la copia de `anotar_PLANTILLA.csv` (columnas `correctitud` y `fidelidad`). NO mires lo que dice el juez.",
         "Etiquetas: correctitud `c`/`i` (correcta / incorrecta) y fidelidad `f`/`n` (fiel / no_fiel). Criterios completos: `src/evaluacion/guia-anotacion.md`.", "", "---", "",
     ]
     for numero, qid in enumerate(qids, 1):
@@ -289,7 +289,7 @@ def texto_para_anotar(qids: list[str], respuestas: dict[str, dict], test: dict[s
     return "\n".join(lineas)
 
 
-# --- Acuerdo con los anotadores -----------------------------------------------------------
+# --- Acuerdo con la anotación ------------------------------------------------------------
 
 def kappa_cohen(matriz: list[list[int]]):
     """Kappa de Cohen de una matriz de confusión; None si no está definido (una sola etiqueta)."""
@@ -399,8 +399,8 @@ def comando_muestrear(args: argparse.Namespace):
             escritor.writerow([q, test[q]["type"], test[q]["question"], "", "", ""])
     (salida / "leer_para_anotar.md").write_text(texto_para_anotar(elegidas, {r["qid"]: r for r in respuestas}, test), encoding="utf-8")
     print(f"Muestra de {len(elegidas)} respuestas en {salida}/: " + ", ".join(f"{t} {c}" for t, c in sorted(cupos.items())))
-    print("Cada anotador copia anotar_PLANTILLA.csv a anotar_<nombre>.csv y lo rellena leyendo leer_para_anotar.md.")
-    print("NO ejecutéis el juez hasta haber anotado: así no os influye.")
+    print("Copia anotar_PLANTILLA.csv a anotar.csv y rellénalo leyendo leer_para_anotar.md.")
+    print("No ejecutes el juez hasta haber anotado: así no te influye.")
 
 
 def comando_juzgar(args: argparse.Namespace):
@@ -441,25 +441,24 @@ def comando_juzgar(args: argparse.Namespace):
 
 def comando_acuerdo(args: argparse.Namespace):
     juicios = {j["qid"]: j for j in leer_jsonl(Path(args.juez))}
-    lineas = ["# Acuerdo del juez con los anotadores", "", "Solo se compara lo que decidió el LLM (las reglas no son del juez).", ""]
-    for ruta in args.anotaciones:
-        nombre, anotaciones = Path(ruta).stem, leer_anotaciones(Path(ruta))
-        for criterio, niveles in CRITERIOS.items():
-            pares = [(anotaciones[q][criterio], j[criterio]["verdict"], q, j[criterio]["reason"]) for q, j in juicios.items()
-                     if q in anotaciones and criterio in anotaciones[q] and j[criterio]["metodo"] == "llm" and j[criterio]["verdict"]]
-            lineas += [f"## {criterio.capitalize()} · juez frente a {nombre}", ""]
-            if not pares:
-                lineas += ["Sin respuestas en común.", ""]
-                continue
-            matriz = [[sum(1 for h, v, *_ in pares if h == a and v == b) for b in niveles] for a in niveles]
-            kappa = kappa_cohen(matriz)
-            lineas += [f"n = {len(pares)} · acuerdo = {sum(h == v for h, v, *_ in pares) / len(pares):.2f} · "
-                       f"kappa = {'no definido (una sola etiqueta)' if kappa is None else f'{kappa:.2f}'}", "",
-                       f"| filas: {nombre} \\ columnas: juez | " + " | ".join(niveles) + " |", "|---|" + "---|" * len(niveles)]
-            lineas += [f"| {a} | " + " | ".join(map(str, fila)) + " |" for a, fila in zip(niveles, matriz)]
-            lineas += ["", "Desacuerdos (para revisar el prompt):", ""]
-            lineas += [f"- {q}: {nombre} `{h}`, juez `{v}` — {razon}" for h, v, q, razon in pares if h != v] or ["- Ninguno."]
-            lineas.append("")
+    anotaciones = leer_anotaciones(Path(args.anotaciones))
+    lineas = ["# Acuerdo del juez con la anotación", "", "Solo se compara lo que decidió el LLM (las reglas no son del juez).", ""]
+    for criterio, niveles in CRITERIOS.items():
+        pares = [(anotaciones[q][criterio], j[criterio]["verdict"], q, j[criterio]["reason"]) for q, j in juicios.items()
+                 if q in anotaciones and criterio in anotaciones[q] and j[criterio]["metodo"] == "llm" and j[criterio]["verdict"]]
+        lineas += [f"## {criterio.capitalize()} · juez frente a la anotación", ""]
+        if not pares:
+            lineas += ["Sin respuestas en común.", ""]
+            continue
+        matriz = [[sum(1 for h, v, *_ in pares if h == a and v == b) for b in niveles] for a in niveles]
+        kappa = kappa_cohen(matriz)
+        lineas += [f"n = {len(pares)} · acuerdo = {sum(h == v for h, v, *_ in pares) / len(pares):.2f} · "
+                   f"kappa = {'no definido (una sola etiqueta)' if kappa is None else f'{kappa:.2f}'}", "",
+                   f"| filas: anotación \\ columnas: juez | " + " | ".join(niveles) + " |", "|---|" + "---|" * len(niveles)]
+        lineas += [f"| {a} | " + " | ".join(map(str, fila)) + " |" for a, fila in zip(niveles, matriz)]
+        lineas += ["", "Desacuerdos (para revisar el prompt):", ""]
+        lineas += [f"- {q}: anotación `{h}`, juez `{v}` — {razon}" for h, v, q, razon in pares if h != v] or ["- Ninguno."]
+        lineas.append("")
     lineas.append("Con n pequeño el kappa es muy inestable (y se hunde si casi todo es una sola etiqueta): mirad también el acuerdo y la matriz.")
     texto = "\n".join(lineas)
     print(texto)
@@ -543,9 +542,9 @@ def main():
     j.add_argument("--rehacer", action="store_true", help="Borra la salida y empieza de cero (tras cambiar el prompt)")
     j.set_defaults(funcion=comando_juzgar)
 
-    a = sub.add_parser("acuerdo", help="Compara el juez con los anotadores")
+    a = sub.add_parser("acuerdo", help="Compara el juez con la anotación a mano")
     a.add_argument("--juez", required=True, help="JSONL de juicios")
-    a.add_argument("--anotaciones", required=True, nargs="+", help="CSV de anotación rellenados (el nombre del archivo es el del anotador)")
+    a.add_argument("--anotaciones", required=True, help="CSV de anotación rellenado")
     a.add_argument("--salida", default=None, help="Guarda el informe en markdown")
     a.set_defaults(funcion=comando_acuerdo)
 
