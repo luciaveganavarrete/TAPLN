@@ -56,11 +56,11 @@ denso = 1.0
 activa = false
 modelo = "cross-encoder/ms-marco-MiniLM-L6-v2"
 # Chunks de cada fuente que se puntúan
-candidatos = 10
+candidatos = 30
 batch_size = 16
 max_length = 512
 # Peso del reranker en la fusión, como fracción de un ranking (0 = RRF puro; 1 = un ranking más)
-peso = 0.05
+peso = 1.0
 
 [reformulacion]
 # Un LLM reescribe la pregunta antes de buscar (busqueda/reformular.py). Solo cambia el texto

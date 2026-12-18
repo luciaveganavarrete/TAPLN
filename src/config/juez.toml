@@ -12,9 +12,9 @@ max_tokens = 400
 num_ctx = 12288
 
 [ollama]
-# "" = el mismo modelo que genera. Un juez que juzga sus propias respuestas tiende a
-# puntuarlas mejor (autopreferencia, Gu et al. 2025): si se usa el mismo, va a limitaciones.
-modelo = ""
+# Distinto del modelo que genera: un juez que juzga sus propias respuestas tiende a
+# puntuarlas mejor (autopreferencia, Gu et al. 2025). "" = el mismo modelo que genera.
+modelo = "gemma3:12b"
 
 [juez]
 # Reintentos si la respuesta no es un JSON legible (con un recordatorio del formato)
